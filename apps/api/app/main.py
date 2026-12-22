@@ -8,13 +8,17 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import app_engine, engine
 from app.modules.athletes.router import router as athletes_router
+from app.modules.communication.router import router as communication_router
+from app.modules.communication.ws_manager import ws_manager
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.iam.router import router as iam_router
+from app.modules.nutrition.router import router as nutrition_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
+    await ws_manager.close()
     await engine.dispose()
     await app_engine.dispose()
 
@@ -37,6 +41,8 @@ app.add_middleware(
 app.include_router(iam_router)
 app.include_router(athletes_router)
 app.include_router(dashboard_router)
+app.include_router(nutrition_router)
+app.include_router(communication_router)
 
 
 @app.get("/health", tags=["System"])

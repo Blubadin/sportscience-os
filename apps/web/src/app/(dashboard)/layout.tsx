@@ -48,10 +48,9 @@ const NAV_ITEMS: NavItem[] = [
   {
     key: "nutrition",
     label: "Nutrition",
-    href: "/athletes",
+    href: "/nutrition",
     icon: Utensils,
     roles: ["SPORTS_DIETITIAN", "SPORTS_SCIENCE_STAFF"],
-    badge: "S2",
   },
   {
     key: "training",
@@ -80,10 +79,9 @@ const NAV_ITEMS: NavItem[] = [
   {
     key: "messages",
     label: "Messages",
-    href: "/athletes",
+    href: "/messages",
     icon: MessageSquare,
     roles: ["SPORTS_DIETITIAN", "SC_COACH", "SPORTS_SCIENCE_STAFF"],
-    badge: "S2",
   },
   {
     key: "reports",

@@ -30,7 +30,7 @@ export default function LoginPage() {
     try {
       const user = await login(email, password);
       if (user.role === "ATHLETE") {
-        router.push("/consent");
+        router.push("/m/home");
       } else if (user.role === "SC_COACH") {
         router.push("/athletes");
       } else {
