@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans_Thai, Inter } from "next/font/google";
+import { AuthProvider } from "@/lib/auth-store";
 import "@/styles/tokens.css";
 
 const inter = Inter({
@@ -28,7 +29,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="th" className={`${inter.variable} ${ibmPlexSansThai.variable}`}>
-      <body className="font-sans antialiased min-h-screen">{children}</body>
+      <body className="font-sans antialiased min-h-screen">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }

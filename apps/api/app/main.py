@@ -6,13 +6,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.database import engine
+from app.core.database import app_engine, engine
+from app.modules.athletes.router import router as athletes_router
+from app.modules.dashboard.router import router as dashboard_router
+from app.modules.iam.router import router as iam_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
     await engine.dispose()
+    await app_engine.dispose()
 
 
 app = FastAPI(
@@ -29,6 +33,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(iam_router)
+app.include_router(athletes_router)
+app.include_router(dashboard_router)
 
 
 @app.get("/health", tags=["System"])

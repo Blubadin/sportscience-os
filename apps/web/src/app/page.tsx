@@ -71,9 +71,17 @@ export default function SystemStatusPage() {
               </span>
             </div>
           </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-navy-hover text-slate-200 border border-slate-700">
-            Sprint 0 · Foundation
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline-block text-xs px-2.5 py-1 rounded-full bg-navy-hover text-slate-200 border border-slate-700">
+              Sprint 1 · IAM & Dashboard
+            </span>
+            <a
+              href="/login"
+              className="text-xs font-medium px-3.5 py-1.5 rounded-lg bg-teal-primary hover:bg-teal-primary/90 text-white transition-colors"
+            >
+              เข้าสู่ระบบ
+            </a>
+          </div>
         </div>
       </header>
 
