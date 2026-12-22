@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api-checks:
+    name: Backend (Alembic + Seed + Pytest)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: sportscience_os
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sportscience_os"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres_ci_password@localhost:5432/sportscience_os
+      DATABASE_URL_APP: postgresql+asyncpg://sportscience_app:sportscience_app_ci@localhost:5432/sportscience_os
+      REDIS_URL: redis://localhost:6379/0
+      AI_PROVIDER: mock
+      JWT_SECRET_KEY: ci-only-not-for-production-secret-key
+      MINIO_ENDPOINT: localhost:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: sportscience-media
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify API workspace exists
+        id: check_api
+        run: |
+          if [ -f "apps/api/pyproject.toml" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install backend dependencies
+        if: steps.check_api.outputs.exists == 'true'
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Create non-superuser RLS app role
+        if: steps.check_api.outputs.exists == 'true'
+        run: |
+          PGPASSWORD=postgres_ci_password psql -h localhost -U postgres -d sportscience_os -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            BEGIN
+              IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'sportscience_app') THEN
+                CREATE ROLE sportscience_app LOGIN PASSWORD 'sportscience_app_ci' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+              END IF;
+            END
+            \$\$;
+          "
+
+      - name: Run Alembic migrations
+        if: steps.check_api.outputs.exists == 'true'
+        working-directory: apps/api
+        run: alembic upgrade head
+
+      - name: Grant app role privileges and run idempotent seed twice
+        if: steps.check_api.outputs.exists == 'true'
+        working-directory: apps/api
+        run: |
+          PGPASSWORD=postgres_ci_password psql -h localhost -U postgres -d sportscience_os -v ON_ERROR_STOP=1 -c "
+            GRANT USAGE ON SCHEMA public TO sportscience_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sportscience_app;
+            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sportscience_app;
+          "
+          python scripts/seed.py
+          python scripts/seed.py
+
+      - name: Run pytest
+        if: steps.check_api.outputs.exists == 'true'
+        working-directory: apps/api
+        run: pytest -v
+
+  web-checks:
+    name: Frontend (TypeScript + Next.js Build)
+    runs-on: ubuntu-latest
+
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Web workspace exists
+        id: check_web
+        run: |
+          if [ -f "apps/web/package.json" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node 22
+        if: steps.check_web.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install frontend dependencies
+        if: steps.check_web.outputs.exists == 'true'
+        working-directory: apps/web
+        run: |
+          if [ -f "package-lock.json" ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: TypeScript type check
+        if: steps.check_web.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npx tsc --noEmit
+
+      - name: Next.js production build
+        if: steps.check_web.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm run build
