@@ -70,7 +70,28 @@ export default function DietitianOverviewPage() {
   const { user } = useAuth();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nudgeToast, setNudgeToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const sendNudge = async (athleteId: string) => {
+    try {
+      await apiFetch(`/api/v1/athletes/${athleteId}/streak/nudge`, {
+        method: "POST",
+        body: JSON.stringify({
+          message: "เติมไฟวันนี้กันครับ! บันทึกมื้ออาหารหรือน้ำดื่มอีกนิดเพื่อรักษาสถิติ",
+        }),
+      });
+      setNudgeToast("ส่งแรงเติมไฟให้นักกีฬาเรียบร้อยแล้ว");
+    } catch (err) {
+      setNudgeToast(
+        err instanceof ApiError
+          ? err.message
+          : "ไม่สามารถส่งแรงเติมไฟได้"
+      );
+    } finally {
+      setTimeout(() => setNudgeToast(null), 3500);
+    }
+  };
 
   useEffect(() => {
     void (async () => {
@@ -114,6 +135,11 @@ export default function DietitianOverviewPage() {
 
   return (
     <div className="space-y-6">
+      {nudgeToast && (
+        <div className="rounded-lg bg-teal-soft border border-teal-primary/30 px-4 py-2.5 text-xs font-medium text-teal-primary">
+          {nudgeToast}
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
@@ -230,22 +256,34 @@ export default function DietitianOverviewPage() {
           ) : (
             <div className="space-y-2.5">
               {data.attention_queue.map((item) => (
-                <Link
+                <div
                   key={item.id}
-                  href={`/athletes/${item.athlete_id}`}
-                  className="block rounded-lg border border-border-subtle bg-canvas/50 hover:bg-canvas p-3.5 transition-colors space-y-1.5"
+                  className="rounded-lg border border-border-subtle bg-canvas/50 p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-ink-primary truncate">
+                    <Link
+                      href={`/athletes/${item.athlete_id}`}
+                      className="text-xs font-semibold text-ink-primary hover:text-teal-primary truncate"
+                    >
                       {item.display_name}
-                    </span>
+                    </Link>
                     <StatusBadge
                       label={item.severity}
                       tone={item.severity === "RED" ? "red" : "amber"}
                     />
                   </div>
                   <p className="text-xs text-ink-secondary">{item.message}</p>
-                </Link>
+                  {user?.role === "SPORTS_DIETITIAN" && (
+                    <button
+                      type="button"
+                      onClick={() => void sendNudge(item.athlete_id)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-teal-soft text-teal-primary hover:bg-teal-primary hover:text-white transition-colors"
+                    >
+                      <Flame className="w-3 h-3" />
+                      ส่งแรงเติมไฟ
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           )}
@@ -266,20 +304,20 @@ export default function DietitianOverviewPage() {
           <table className="w-full text-sm">
             <thead className="bg-canvas text-xs text-ink-secondary border-b border-border-subtle">
               <tr>
-                <th className="text-left font-medium px-5 py-3">นักกีฬา</th>
-                <th className="text-left font-medium px-4 py-3">ทีม</th>
-                <th className="text-left font-medium px-4 py-3">Day Type</th>
-                <th className="text-left font-medium px-4 py-3">บันทึกวันนี้</th>
-                <th className="text-left font-medium px-4 py-3">น้ำหนักล่าสุด</th>
-                <th className="text-left font-medium px-4 py-3">Fueling Flame</th>
-                <th className="text-left font-medium px-4 py-3">สถานะ</th>
-                <th className="text-right font-medium px-5 py-3">จัดการ</th>
+                <th className="text-left font-medium px-5 py-3 whitespace-nowrap">นักกีฬา</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">ทีม</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">Day Type</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">บันทึกวันนี้</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">น้ำหนักล่าสุด</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">Fueling Flame</th>
+                <th className="text-left font-medium px-4 py-3 whitespace-nowrap">สถานะ</th>
+                <th className="text-right font-medium px-5 py-3 whitespace-nowrap">จัดการ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
               {data.athlete_monitoring.map((row) => (
                 <tr key={row.athlete_id} className="hover:bg-canvas/40">
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-3 whitespace-nowrap">
                     <p className="font-medium text-ink-primary">
                       {row.display_name}
                     </p>
@@ -287,19 +325,19 @@ export default function DietitianOverviewPage() {
                       {row.athlete_code}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-xs text-ink-secondary">
+                  <td className="px-4 py-3 text-xs text-ink-secondary whitespace-nowrap">
                     {row.team_name ?? "-"}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <StatusBadge label={row.day_type} tone="navy" />
                   </td>
-                  <td className="px-4 py-3 text-xs font-medium tabular-nums text-ink-primary">
+                  <td className="px-4 py-3 text-xs font-medium tabular-nums text-ink-primary whitespace-nowrap">
                     {row.food_log_progress}
                   </td>
-                  <td className="px-4 py-3 text-xs tabular-nums text-ink-primary">
+                  <td className="px-4 py-3 text-xs tabular-nums text-ink-primary whitespace-nowrap">
                     {row.latest_weight_kg ? `${row.latest_weight_kg} kg` : "-"}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     {row.gamification_enabled && row.current_streak_days !== null ? (
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium tabular-nums border ${
@@ -317,16 +355,16 @@ export default function DietitianOverviewPage() {
                       <span className="text-xs text-ink-muted">ปิดไว้ (Clinical)</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <StatusBadge
                       label={careStatusLabel(row.care_status)}
                       tone={careStatusTone(row.care_status)}
                     />
                   </td>
-                  <td className="px-5 py-3 text-right">
+                  <td className="px-5 py-3 text-right whitespace-nowrap">
                     <Link
                       href={`/athletes/${row.athlete_id}`}
-                      className="text-xs font-medium text-teal-primary hover:underline"
+                      className="text-xs font-medium text-teal-primary hover:underline whitespace-nowrap"
                     >
                       เปิดโปรไฟล์
                     </Link>

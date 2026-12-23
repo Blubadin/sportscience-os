@@ -19,8 +19,9 @@ interface HealthResponse {
   database: string;
 }
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const HEALTH_URL = process.env.NEXT_PUBLIC_API_URL
+  ? `${process.env.NEXT_PUBLIC_API_URL}/health`
+  : "/api/health";
 
 export default function SystemStatusPage() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -31,7 +32,7 @@ export default function SystemStatusPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/health`, {
+      const res = await fetch(HEALTH_URL, {
         cache: "no-store",
       });
       if (!res.ok) {
@@ -115,7 +116,7 @@ export default function SystemStatusPage() {
                   สถานะระบบหลังบ้าน (API Health Check)
                 </h2>
                 <p className="text-xs text-ink-muted tabular-nums">
-                  {API_BASE_URL}/health
+                  {HEALTH_URL}
                 </p>
               </div>
             </div>

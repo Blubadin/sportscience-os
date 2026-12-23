@@ -115,6 +115,25 @@ export default function AthleteProfilePage() {
     }
   };
 
+  const handleToggleGamification = async () => {
+    if (!profile) return;
+    setUpdatingMode(true);
+    try {
+      await apiFetch(`/api/v1/athletes/${profile.id}/streak/settings`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          gamification_enabled: !profile.gamification_enabled,
+        }),
+      });
+      setProfile({
+        ...profile,
+        gamification_enabled: !profile.gamification_enabled,
+      });
+    } finally {
+      setUpdatingMode(false);
+    }
+  };
+
   if (loading) {
     return <div className="h-48 bg-surface rounded-xl animate-pulse" />;
   }
@@ -175,26 +194,40 @@ export default function AthleteProfilePage() {
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {canEditDisplayMode ? (
-              <div className="inline-flex items-center gap-2 bg-canvas border border-border-subtle rounded-lg px-2.5 py-1.5">
-                <EyeOff className="w-3.5 h-3.5 text-ink-muted" />
-                <select
-                  aria-label="Blind-Calorie display mode"
-                  value={profile.nutrition_display_mode}
+              <>
+                <div className="inline-flex items-center gap-2 bg-canvas border border-border-subtle rounded-lg px-2.5 py-1.5">
+                  <EyeOff className="w-3.5 h-3.5 text-ink-muted" />
+                  <select
+                    aria-label="Blind-Calorie display mode"
+                    value={profile.nutrition_display_mode}
+                    disabled={updatingMode}
+                    onChange={(e) =>
+                      void handleDisplayModeChange(
+                        e.target.value as AthleteProfile["nutrition_display_mode"]
+                      )
+                    }
+                    className="bg-transparent text-xs font-medium text-ink-primary focus:outline-none"
+                  >
+                    {DISPLAY_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
                   disabled={updatingMode}
-                  onChange={(e) =>
-                    void handleDisplayModeChange(
-                      e.target.value as AthleteProfile["nutrition_display_mode"]
-                    )
-                  }
-                  className="bg-transparent text-xs font-medium text-ink-primary focus:outline-none"
+                  onClick={() => void handleToggleGamification()}
+                  className={`text-xs font-medium px-3 py-1.5 rounded-lg border transition-colors ${
+                    profile.gamification_enabled
+                      ? "bg-teal-soft border-teal-primary/30 text-teal-primary"
+                      : "bg-canvas border-border-subtle text-ink-secondary"
+                  }`}
                 >
-                  {DISPLAY_MODE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  {profile.gamification_enabled ? "Flame: เปิด" : "Flame: ปิด (Clinical)"}
+                </button>
+              </>
             ) : (
               <StatusBadge label={profile.nutrition_display_mode} tone="navy" />
             )}

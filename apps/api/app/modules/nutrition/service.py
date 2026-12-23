@@ -11,6 +11,7 @@ from app.core.audit import record_audit_log
 from app.core.rbac import CurrentUser, verify_athlete_access
 from app.models import AthleteProfile, FoodItem, FoodLog, HydrationLog, Message, Notification, User
 from app.modules.communication.ws_manager import ws_manager
+from app.modules.gamification.engine import record_activity
 from app.modules.nutrition.schemas import (
     CustomFoodCreateRequest,
     FoodLogConfirmRequest,
@@ -345,6 +346,14 @@ async def confirm_food_log(
     log.workflow_status = "DIETITIAN_REVIEW"
     await session.flush()
 
+    await record_activity(
+        session,
+        athlete.id,
+        "MEAL_LOGGED",
+        ref_entity_id=log.id,
+        meal_slot=log.meal_slot,
+    )
+
     await ws_manager.publish_event(
         athlete.organization_id,
         "food_log.review_ready",
@@ -512,6 +521,13 @@ async def acknowledge_food_log(
     log.acknowledged_at = datetime.now(timezone.utc)
     await session.flush()
 
+    await record_activity(
+        session,
+        athlete.id,
+        "FEEDBACK_ACKNOWLEDGED",
+        ref_entity_id=log.id,
+    )
+
     await ws_manager.publish_event(
         athlete.organization_id,
         "food_log.status_changed",
@@ -598,6 +614,13 @@ async def create_hydration_log(
             )
         )
         await session.flush()
+
+    await record_activity(
+        session,
+        athlete.id,
+        "HYDRATION_CHECKIN",
+        ref_entity_id=log.id,
+    )
 
     return _format_hydration(log)
 

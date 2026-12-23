@@ -1603,6 +1603,216 @@
         }
       }
     },
+    "/api/v1/athletes/{athlete_id}/streak": {
+      "get": {
+        "tags": [
+          "Gamification (Fueling Flame)"
+        ],
+        "summary": "Get Athlete Streak",
+        "operationId": "get_athlete_streak_api_v1_athletes__athlete_id__streak_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/athletes/{athlete_id}/streak/settings": {
+      "patch": {
+        "tags": [
+          "Gamification (Fueling Flame)"
+        ],
+        "summary": "Patch Streak Settings",
+        "operationId": "patch_streak_settings_api_v1_athletes__athlete_id__streak_settings_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreakSettingsUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/athletes/{athlete_id}/streak/nudge": {
+      "post": {
+        "tags": [
+          "Gamification (Fueling Flame)"
+        ],
+        "summary": "Nudge Athlete Streak",
+        "operationId": "nudge_athlete_streak_api_v1_athletes__athlete_id__streak_nudge_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NudgeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/gamification/run-rollover": {
+      "post": {
+        "tags": [
+          "Gamification (Fueling Flame)"
+        ],
+        "summary": "Run Rollover",
+        "operationId": "run_rollover_api_v1_internal_gamification_run_rollover_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloverResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -3926,6 +4136,49 @@
         ],
         "title": "MessageResponse"
       },
+      "NudgeRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message",
+            "default": "เติมไฟวันนี้กันครับ! บันทึกมื้ออาหารหรือน้ำดื่มอีกนิดเพื่อรักษาสถิติ"
+          }
+        },
+        "type": "object",
+        "title": "NudgeRequest"
+      },
+      "NudgeResponse": {
+        "properties": {
+          "athlete_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Athlete Id"
+          },
+          "sent": {
+            "type": "boolean",
+            "title": "Sent"
+          },
+          "event_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Event Date"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "athlete_id",
+          "sent",
+          "event_date",
+          "message"
+        ],
+        "title": "NudgeResponse"
+      },
       "NutritionSummaryResponse": {
         "properties": {
           "athlete_id": {
@@ -3978,6 +4231,303 @@
           "refresh_token"
         ],
         "title": "RefreshRequest"
+      },
+      "RolloverRequest": {
+        "properties": {
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "now_utc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now Utc"
+          }
+        },
+        "type": "object",
+        "title": "RolloverRequest"
+      },
+      "RolloverResponse": {
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Organization Id"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Local Date"
+          },
+          "evaluated_athletes": {
+            "type": "integer",
+            "title": "Evaluated Athletes"
+          },
+          "at_risk_flagged": {
+            "type": "integer",
+            "title": "At Risk Flagged"
+          },
+          "shields_consumed": {
+            "type": "integer",
+            "title": "Shields Consumed"
+          },
+          "paused_preserved": {
+            "type": "integer",
+            "title": "Paused Preserved"
+          },
+          "extinguished": {
+            "type": "integer",
+            "title": "Extinguished"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization_id",
+          "local_date",
+          "evaluated_athletes",
+          "at_risk_flagged",
+          "shields_consumed",
+          "paused_preserved",
+          "extinguished"
+        ],
+        "title": "RolloverResponse"
+      },
+      "StreakCalendarDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "qualified": {
+            "type": "boolean",
+            "title": "Qualified"
+          },
+          "frozen": {
+            "type": "boolean",
+            "title": "Frozen",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "label",
+          "qualified"
+        ],
+        "title": "StreakCalendarDay"
+      },
+      "StreakSettingsUpdateRequest": {
+        "properties": {
+          "gamification_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamification Enabled"
+          },
+          "streak_min_logs_per_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 6.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Streak Min Logs Per Day"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "clear_pause": {
+            "type": "boolean",
+            "title": "Clear Pause",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "StreakSettingsUpdateRequest"
+      },
+      "StreakStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "athlete_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Athlete Id"
+          },
+          "current_streak_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Streak Days"
+          },
+          "longest_streak_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest Streak Days"
+          },
+          "flame_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flame Points"
+          },
+          "freeze_shields_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Shields Count"
+          },
+          "flame_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "UNLIT",
+                  "IGNITED",
+                  "BLAZING",
+                  "AT_RISK",
+                  "FROZEN",
+                  "EXTINGUISHED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flame State"
+          },
+          "today_qualified_actions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Qualified Actions"
+          },
+          "streak_min_logs_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Streak Min Logs Per Day"
+          },
+          "last_qualified_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Qualified Date"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "calendar_7d": {
+            "items": {
+              "$ref": "#/components/schemas/StreakCalendarDay"
+            },
+            "type": "array",
+            "title": "Calendar 7D"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "athlete_id"
+        ],
+        "title": "StreakStatusResponse"
       },
       "TeamSummary": {
         "properties": {

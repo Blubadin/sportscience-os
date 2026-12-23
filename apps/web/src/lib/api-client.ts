@@ -1,5 +1,4 @@
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 const ACCESS_TOKEN_KEY = "ss_access_token";
 const REFRESH_TOKEN_KEY = "ss_refresh_token";
