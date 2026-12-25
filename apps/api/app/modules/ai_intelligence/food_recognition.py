@@ -8,24 +8,27 @@ Guardrail: AI outputs MUST NEVER set `is_clinically_verified = true`.
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import CurrentUser, get_active_consent, verify_athlete_access
-from app.models import FoodItem, FoodLog
+from app.models import FoodLog
+from app.modules.ai_intelligence.food_matching import find_exact_food, suggest_foods
 from app.modules.ai_intelligence.vlm_adapter import VLMAdapter, get_vlm_adapter
 from app.modules.communication.ws_manager import ws_manager
-from app.modules.nutrition.service import format_food_log_response
+from app.modules.nutrition.clarification import (
+    _r2,
+    apply_clarification_answers,
+    resolve_clarification_answers,
+)
+from app.modules.nutrition.schemas import ClarificationAnswer
+from app.modules.nutrition.service import format_food_log_response, submit_for_review
 from app.modules.nutrition.state_machine import assert_transition_allowed
-
-
-def _r2(val: float) -> float:
-    return float(Decimal(str(val)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _assert_can_analyze(log: FoodLog) -> None:
@@ -59,75 +62,6 @@ def _assert_can_clarify(log: FoodLog) -> None:
     assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
 
 
-async def _match_food_item(session: AsyncSession, label_th: str) -> FoodItem | None:
-    term = label_th.strip()
-    if not term:
-        return None
-    sim = func.similarity(FoodItem.name_th, term)
-    res = await session.execute(
-        select(FoodItem)
-        .where(or_(FoodItem.name_th.ilike(f"%{term}%"), sim > 0.12))
-        .order_by(desc(sim))
-        .limit(1)
-    )
-    return res.scalar_one_or_none()
-
-
-def apply_clarification_answers(
-    items: list[dict[str, Any]],
-    clarification_qa: dict[str, Any],
-) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
-    """Deterministically apply athlete quick-tap clarification answers."""
-    portion_multiplier = float(clarification_qa.get("portion_consumed", 1.0) or 1.0)
-    fat_delta_g = float(clarification_qa.get("oil_usage_fat_delta_g", 0.0) or 0.0)
-
-    adjusted_items: list[dict[str, Any]] = []
-    total_kcal = 0.0
-    total_pro = 0.0
-    total_cho = 0.0
-    total_fat = 0.0
-    total_sodium = 0.0
-
-    for idx, raw in enumerate(items):
-        item = dict(raw)
-        grams = _r2(float(item.get("portion_g", 0)) * portion_multiplier)
-        kcal = _r2(float(item.get("kcal", 0)) * portion_multiplier)
-        pro = _r2(float(item.get("protein_g", 0)) * portion_multiplier)
-        cho = _r2(float(item.get("carbs_g", 0)) * portion_multiplier)
-        fat = _r2(float(item.get("fat_g", 0)) * portion_multiplier)
-        sodium = _r2(float(item.get("sodium_mg", 0)) * portion_multiplier)
-
-        # Apply oil delta to the last/main dish item once (never below 0g fat)
-        if fat_delta_g != 0.0 and idx == len(items) - 1:
-            new_fat = max(0.0, fat + fat_delta_g)
-            applied_delta = new_fat - fat
-            fat = _r2(new_fat)
-            kcal = _r2(max(0.0, kcal + (applied_delta * 9.0)))
-
-        item["portion_g"] = grams
-        item["kcal"] = kcal
-        item["protein_g"] = pro
-        item["carbs_g"] = cho
-        item["fat_g"] = fat
-        item["sodium_mg"] = sodium
-        adjusted_items.append(item)
-
-        total_kcal += kcal
-        total_pro += pro
-        total_cho += cho
-        total_fat += fat
-        total_sodium += sodium
-
-    totals = {
-        "total_kcal": Decimal(str(_r2(total_kcal))),
-        "total_pro_g": Decimal(str(_r2(total_pro))),
-        "total_cho_g": Decimal(str(_r2(total_cho))),
-        "total_fat_g": Decimal(str(_r2(total_fat))),
-        "total_sodium_mg": Decimal(str(_r2(total_sodium))),
-    }
-    return adjusted_items, totals
-
-
 async def run_food_recognition_pipeline(
     session: AsyncSession,
     log: FoodLog,
@@ -146,6 +80,7 @@ async def run_food_recognition_pipeline(
     )
 
     matched_items: list[dict[str, Any]] = []
+    unmatched_items: list[dict[str, Any]] = []
     total_kcal = 0.0
     total_pro = 0.0
     total_cho = 0.0
@@ -153,8 +88,19 @@ async def run_food_recognition_pipeline(
     total_sodium = 0.0
 
     for det in stage1.detected_items:
-        food = await _match_food_item(session, det.label_th)
-        if food is not None:
+        food = await find_exact_food(session, det.label_th)
+        if food is None:
+            # Never count a guess: the athlete picks a suggestion or searches instead.
+            unmatched_items.append(
+                {
+                    "label_th": det.label_th,
+                    "portion_g": float(det.estimated_grams),
+                    "unit_label": det.household_unit,
+                    "confidence": det.confidence,
+                    "suggestions": await suggest_foods(session, det.label_th),
+                }
+            )
+        else:
             factor = float(det.estimated_grams) / 100.0
             kcal = _r2(float(food.energy_kcal) * factor)
             pro = _r2(float(food.protein_g) * factor)
@@ -188,6 +134,7 @@ async def run_food_recognition_pipeline(
         "overall_confidence": stage1.overall_confidence,
         "detected_items": [d.model_dump() for d in stage1.detected_items],
         "matched_items": matched_items,
+        "unmatched_items": unmatched_items,
         "clarification_questions": [
             q.model_dump() for q in stage1.clarification_questions
         ],
@@ -219,7 +166,9 @@ async def run_food_recognition_pipeline(
     # Advance strictly through state machine: SUBMITTED -> AI_PROCESSED (-> NEEDS_CLARIFICATION)
     assert_transition_allowed(locked_log.workflow_status, "AI_PROCESSED")
     needs_clarification = (
-        stage1.overall_confidence < 0.80 or len(stage1.clarification_questions) > 0
+        stage1.overall_confidence < 0.80
+        or len(stage1.clarification_questions) > 0
+        or len(unmatched_items) > 0
     )
     if needs_clarification:
         assert_transition_allowed("AI_PROCESSED", "NEEDS_CLARIFICATION")
@@ -270,7 +219,7 @@ async def apply_clarification_to_log(
     session: AsyncSession,
     current_user: CurrentUser,
     log_id: UUID,
-    clarification_qa: dict[str, Any],
+    answers: list[ClarificationAnswer],
 ):
     log = (
         await session.execute(
@@ -289,12 +238,11 @@ async def apply_clarification_to_log(
         or log.athlete_confirmed_items
         or []
     )
+    clarification_qa = resolve_clarification_answers(log.ai_raw_output, answers)
     adjusted_items, totals = apply_clarification_answers(base_items, clarification_qa)
     log.clarification_qa = clarification_qa
     log.athlete_confirmed_items = adjusted_items
     for k, v in totals.items():
         setattr(log, k, v)
-    log.workflow_status = "DIETITIAN_REVIEW"
-    await session.flush()
-
+    await submit_for_review(session, athlete, log)
     return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)

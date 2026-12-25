@@ -4200,28 +4200,42 @@
         ],
         "title": "CareTeamMemberResponse"
       },
+      "ClarificationAnswer": {
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Id"
+          },
+          "option_index": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Option Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_id",
+          "option_index"
+        ],
+        "title": "ClarificationAnswer",
+        "description": "Which option the athlete tapped; its numeric effect is read from the AI output."
+      },
       "ClarificationRequest": {
         "properties": {
-          "portion_consumed": {
-            "type": "number",
-            "maximum": 2.0,
-            "exclusiveMinimum": 0.1,
-            "title": "Portion Consumed",
-            "default": 1.0
-          },
-          "oil_usage_fat_delta_g": {
-            "type": "number",
-            "maximum": 40.0,
-            "minimum": -25.0,
-            "title": "Oil Usage Fat Delta G",
-            "default": 0.0
-          },
           "answers": {
-            "additionalProperties": true,
-            "type": "object",
+            "items": {
+              "$ref": "#/components/schemas/ClarificationAnswer"
+            },
+            "type": "array",
+            "maxItems": 2,
             "title": "Answers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "ClarificationRequest"
       },
@@ -4807,19 +4821,16 @@
             "type": "array",
             "title": "Athlete Confirmed Items"
           },
-          "clarification_qa": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Clarification Qa"
+          "clarification_answers": {
+            "items": {
+              "$ref": "#/components/schemas/ClarificationAnswer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Clarification Answers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "FoodLogConfirmRequest"
       },
@@ -4865,12 +4876,14 @@
             ],
             "title": "Raw Athlete Input"
           },
-          "photo_urls": {
+          "photo_keys": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Photo Urls"
+            "maxItems": 5,
+            "title": "Photo Keys",
+            "description": "`object_key` values returned by the upload-photo endpoint"
           },
           "items": {
             "items": {
@@ -4878,34 +4891,9 @@
             },
             "type": "array",
             "title": "Items"
-          },
-          "ai_raw_output": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ai Raw Output"
-          },
-          "ai_confidence_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ai Confidence Score"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "meal_slot"
@@ -5096,6 +5084,12 @@
           "is_clinically_verified": {
             "type": "boolean",
             "title": "Is Clinically Verified"
+          },
+          "totals_incomplete": {
+            "type": "boolean",
+            "title": "Totals Incomplete",
+            "description": "True when AI saw foods that are not in the database and not yet replaced",
+            "default": false
           },
           "total_kcal": {
             "anyOf": [

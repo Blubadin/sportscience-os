@@ -2,10 +2,11 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import CurrentUser, get_current_user, get_tenant_db, require_roles, verify_athlete_access
-from app.core.storage import upload_meal_photo
+from app.core.storage import MAX_UPLOAD_BYTES, upload_meal_photo
 from app.modules.nutrition import service
 from app.modules.nutrition.schemas import (
     CustomFoodCreateRequest,
@@ -60,8 +61,9 @@ async def upload_photo(
     athlete = await verify_athlete_access(
         session, current_user, athlete_id, "detailed_food_logs"
     )
-    data = await file.read()
-    return upload_meal_photo(
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    return await run_in_threadpool(
+        upload_meal_photo,
         organization_id=athlete.organization_id,
         athlete_id=athlete.id,
         data=data,
