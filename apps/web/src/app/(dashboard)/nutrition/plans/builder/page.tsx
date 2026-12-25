@@ -135,14 +135,26 @@ export default function MealPlanBuilderPage() {
   useEffect(() => {
     if (!athleteId) return;
     void (async () => {
-      const [t, h] = await Promise.all([
-        apiFetch<CalcTargets>(
-          `/api/v1/nutrition/calc/targets?weight_kg=${refWeight}&day_type=${dayType}`
-        ),
-        apiFetch<PlanHistoryRow[]>(`/api/v1/athletes/${athleteId}/plans/history`),
-      ]);
-      setTargets(t);
-      setHistory(h);
+      try {
+        const [t, h] = await Promise.all([
+          apiFetch<CalcTargets>(
+            `/api/v1/nutrition/calc/targets?weight_kg=${refWeight}&day_type=${dayType}`
+          ),
+          apiFetch<PlanHistoryRow[]>(
+            `/api/v1/athletes/${athleteId}/plans/history`
+          ).catch((err) => {
+            if (err instanceof ApiError && err.status === 403) {
+              setError("คุณไม่มีสิทธิ์ดูแผนโภชนาการฉบับเต็มของนักกีฬารายนี้");
+              return [] as PlanHistoryRow[];
+            }
+            throw err;
+          }),
+        ]);
+        setTargets(t);
+        setHistory(h);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "โหลดข้อมูลแผนไม่สำเร็จ");
+      }
     })();
   }, [athleteId, dayType, refWeight]);
 

@@ -24,7 +24,7 @@ async def generate_weekly_summary(
     as_of_date: date | None = None,
 ) -> dict[str, Any]:
     athlete = await verify_athlete_access(
-        session, current_user, athlete_id, "profile_core"
+        session, current_user, athlete_id, "nutrition_summary"
     )
     end_day = as_of_date or date.today()
     start_day = end_day - timedelta(days=6)

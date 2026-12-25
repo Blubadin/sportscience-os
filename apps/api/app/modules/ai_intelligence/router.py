@@ -52,7 +52,7 @@ async def weekly_summary(
     athlete_id: UUID,
     as_of_date: date | None = Query(default=None),
     current_user: CurrentUser = Depends(
-        require_roles("SPORTS_DIETITIAN", "SPORTS_SCIENCE_STAFF", "ORG_ADMIN")
+        require_roles("SPORTS_DIETITIAN", "SPORTS_SCIENCE_STAFF")
     ),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict[str, Any]:

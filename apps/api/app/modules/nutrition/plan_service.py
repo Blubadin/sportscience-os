@@ -412,6 +412,11 @@ async def copy_nutrition_plan(
     if source is None or source.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source plan not found")
 
+    if source.athlete_id is not None:
+        await verify_athlete_access(
+            session, current_user, source.athlete_id, "meal_plan"
+        )
+
     target_athlete = await verify_athlete_access(
         session, current_user, payload.target_athlete_id, "meal_plan"
     )
@@ -526,7 +531,7 @@ async def get_active_plan(
     athlete_id: UUID,
 ) -> NutritionPlanResponse | None:
     athlete = await verify_athlete_access(
-        session, current_user, athlete_id, "profile_core"
+        session, current_user, athlete_id, "meal_plan"
     )
     res = await session.execute(
         select(NutritionPlan)
@@ -551,7 +556,7 @@ async def get_plan_history(
     athlete_id: UUID,
 ) -> list[NutritionPlanResponse]:
     athlete = await verify_athlete_access(
-        session, current_user, athlete_id, "profile_core"
+        session, current_user, athlete_id, "meal_plan"
     )
     res = await session.execute(
         select(NutritionPlan)
@@ -571,6 +576,11 @@ async def list_templates(
     session: AsyncSession,
     current_user: CurrentUser,
 ) -> list[NutritionPlanResponse]:
+    if current_user.role != "SPORTS_DIETITIAN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only SPORTS_DIETITIAN may list nutrition plan templates",
+        )
     res = await session.execute(
         select(NutritionPlan)
         .where(
