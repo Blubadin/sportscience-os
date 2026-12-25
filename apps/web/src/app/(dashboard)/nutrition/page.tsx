@@ -5,19 +5,29 @@ import Link from "next/link";
 import { ArrowRight, ClipboardList, FileBarChart2, UtensilsCrossed } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { KpiCard } from "@/components/ui/KpiCard";
+import { WeeklyAISummaryCard } from "@/components/nutrition/WeeklyAISummaryCard";
 
 interface ReviewItem {
   id: string;
 }
 
+interface AthleteBasic {
+  id: string;
+}
+
 export default function NutritionWorkspacePage() {
   const [queueCount, setQueueCount] = useState(0);
+  const [firstAthleteId, setFirstAthleteId] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
-        const res = await apiFetch<ReviewItem[]>("/api/v1/nutrition/review-queue");
-        setQueueCount(res.length);
+        const [queue, athletes] = await Promise.all([
+          apiFetch<ReviewItem[]>("/api/v1/nutrition/review-queue"),
+          apiFetch<AthleteBasic[]>("/api/v1/athletes"),
+        ]);
+        setQueueCount(queue.length);
+        if (athletes.length > 0) setFirstAthleteId(athletes[0].id);
       } catch {
         setQueueCount(0);
       }
@@ -64,29 +74,34 @@ export default function NutritionWorkspacePage() {
             ตรวจอาหาร 3-Pane Split-View พร้อมส่ง Feedback เข้าแชททันที
           </p>
         </Link>
-        <div className="bg-surface border border-dashed border-border-subtle rounded-xl p-5 space-y-1.5">
+        <Link
+          href="/nutrition/plans/builder"
+          className="bg-surface border border-border-subtle hover:border-teal-primary rounded-xl p-5 space-y-1.5 transition-colors"
+        >
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-ink-primary">
               Meal Planning
             </p>
-            <UtensilsCrossed className="w-4 h-4 text-ink-muted" />
+            <UtensilsCrossed className="w-4 h-4 text-teal-primary" />
           </div>
-          <p className="text-xs text-ink-muted">
-            Periodized Meal Plan Builder + Auto-Rescale (Sprint 3)
+          <p className="text-xs text-ink-secondary">
+            Periodized Meal Plan Builder + Auto-Rescale
           </p>
-        </div>
-        <div className="bg-surface border border-dashed border-border-subtle rounded-xl p-5 space-y-1.5">
+        </Link>
+        <div className="bg-surface border border-border-subtle rounded-xl p-5 space-y-1.5">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-ink-primary">
               Nutrition Reports
             </p>
-            <FileBarChart2 className="w-4 h-4 text-ink-muted" />
+            <FileBarChart2 className="w-4 h-4 text-teal-primary" />
           </div>
-          <p className="text-xs text-ink-muted">
-            AI Weekly Summary พร้อม Citation (Sprint 3)
+          <p className="text-xs text-ink-secondary">
+            AI Weekly Summary พร้อม Citation & Suggested Review
           </p>
         </div>
       </div>
+
+      {firstAthleteId && <WeeklyAISummaryCard athleteId={firstAthleteId} />}
     </div>
   );
 }

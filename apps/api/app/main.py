@@ -7,12 +7,14 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.database import app_engine, engine
+from app.modules.ai_intelligence.router import router as ai_router
 from app.modules.athletes.router import router as athletes_router
 from app.modules.communication.router import router as communication_router
 from app.modules.communication.ws_manager import ws_manager
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.gamification.router import router as gamification_router
 from app.modules.iam.router import router as iam_router
+from app.modules.nutrition.plan_router import router as plan_router
 from app.modules.nutrition.router import router as nutrition_router
 
 
@@ -43,8 +45,10 @@ app.include_router(iam_router)
 app.include_router(athletes_router)
 app.include_router(dashboard_router)
 app.include_router(nutrition_router)
+app.include_router(plan_router)
 app.include_router(communication_router)
 app.include_router(gamification_router)
+app.include_router(ai_router)
 
 
 @app.get("/health", tags=["System"])
