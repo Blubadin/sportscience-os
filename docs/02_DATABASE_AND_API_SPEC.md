@@ -371,6 +371,7 @@ CREATE TABLE audit_logs (
 
 - **IAM & Consent:** `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`, `POST /iam/invite`, `GET/POST /athletes/{id}/consents`
 - **Athletes & Anthropometry:** `GET/POST /athletes`, `GET /athletes/{id}/profile`, `PATCH /athletes/{id}/display-mode`, `GET/POST /athletes/{id}/anthropometry`
+- **Care Team (ORG_ADMIN):** `GET /athletes/care-team/assignable-staff`, `GET /athletes/{id}/care-team`, `PUT/DELETE /athletes/{id}/care-team/{staff_user_id}`. Removing the primary dietitian also clears `primary_dietitian_id`.
 - **Nutrition Core:** `GET /foods/search?q=&source=&limit=20`, `POST /foods/custom`, `POST /athletes/{id}/food-logs`, `PATCH /food-logs/{log_id}/confirm`, `GET /nutrition/review-queue`, `POST /food-logs/{log_id}/verify`, `POST /food-logs/{log_id}/acknowledge`, `GET/POST /athletes/{id}/hydration-logs`
 - **Nutrition Plans:** `POST /nutrition-plans`, `PUT /nutrition-plans/{plan_id}`, `POST /nutrition-plans/{plan_id}/copy`, `GET /athletes/{id}/plans/active`, `GET /athletes/{id}/plans/history`
 - **Gamification:** `GET /athletes/{id}/streak`, `PATCH /athletes/{id}/streak/settings`, `POST /athletes/{id}/streak/nudge`, `POST /internal/gamification/run-rollover`

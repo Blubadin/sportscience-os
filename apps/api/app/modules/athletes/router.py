@@ -4,16 +4,19 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import CurrentUser, get_current_user, get_tenant_db, require_roles
-from app.modules.athletes import service
+from app.modules.athletes import care_team_service, service
 from app.modules.athletes.schemas import (
     AnthropometryCreateRequest,
     AnthropometryResponse,
     AthleteCreateRequest,
     AthleteListItem,
     AthleteProfileResponse,
+    CareAssignmentRequest,
+    CareTeamMemberResponse,
     DetailedFoodLogItem,
     DisplayModeUpdateRequest,
     NutritionSummaryResponse,
+    StaffUserResponse,
 )
 
 router = APIRouter(prefix="/api/v1/athletes", tags=["Athletes"])
@@ -113,3 +116,51 @@ async def get_nutrition_summary(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> NutritionSummaryResponse:
     return await service.get_nutrition_summary(session, current_user, athlete_id)
+
+
+@router.get("/care-team/assignable-staff", response_model=list[StaffUserResponse])
+async def list_assignable_staff(
+    current_user: CurrentUser = Depends(require_roles("ORG_ADMIN")),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[StaffUserResponse]:
+    return await care_team_service.list_assignable_staff(session, current_user)
+
+
+@router.get("/{athlete_id}/care-team", response_model=list[CareTeamMemberResponse])
+async def get_care_team(
+    athlete_id: UUID,
+    current_user: CurrentUser = Depends(require_roles("ORG_ADMIN")),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[CareTeamMemberResponse]:
+    return await care_team_service.get_care_team(session, current_user, athlete_id)
+
+
+@router.put(
+    "/{athlete_id}/care-team/{staff_user_id}",
+    response_model=list[CareTeamMemberResponse],
+)
+async def put_care_team_member(
+    athlete_id: UUID,
+    staff_user_id: UUID,
+    payload: CareAssignmentRequest,
+    current_user: CurrentUser = Depends(require_roles("ORG_ADMIN")),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[CareTeamMemberResponse]:
+    return await care_team_service.assign_staff(
+        session, current_user, athlete_id, staff_user_id, payload
+    )
+
+
+@router.delete(
+    "/{athlete_id}/care-team/{staff_user_id}",
+    response_model=list[CareTeamMemberResponse],
+)
+async def delete_care_team_member(
+    athlete_id: UUID,
+    staff_user_id: UUID,
+    current_user: CurrentUser = Depends(require_roles("ORG_ADMIN")),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[CareTeamMemberResponse]:
+    return await care_team_service.remove_staff(
+        session, current_user, athlete_id, staff_user_id
+    )

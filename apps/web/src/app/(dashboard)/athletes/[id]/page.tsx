@@ -17,6 +17,7 @@ import {
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-store";
 import { EmptyModuleState } from "@/components/ui/EmptyModuleState";
+import { CareTeamCard } from "@/components/athletes/CareTeamCard";
 import { OverviewCrossModule } from "@/components/athletes/OverviewCrossModule";
 import {
   StatusBadge,
@@ -269,6 +270,7 @@ export default function AthleteProfilePage() {
       {/* Active Tab Content */}
       {activeTab === "overview" && (
         <div className="space-y-5">
+          {user?.role === "ORG_ADMIN" && <CareTeamCard athleteId={profile.id} />}
           <OverviewCrossModule athleteId={profile.id} />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-surface border border-border-subtle rounded-xl p-5 space-y-1">
