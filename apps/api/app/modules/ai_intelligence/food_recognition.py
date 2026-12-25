@@ -16,15 +16,47 @@ from fastapi import HTTPException, status
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.rbac import CurrentUser, verify_athlete_access
+from app.core.rbac import CurrentUser, get_active_consent, verify_athlete_access
 from app.models import FoodItem, FoodLog
 from app.modules.ai_intelligence.vlm_adapter import VLMAdapter, get_vlm_adapter
 from app.modules.communication.ws_manager import ws_manager
 from app.modules.nutrition.service import format_food_log_response
+from app.modules.nutrition.state_machine import assert_transition_allowed
 
 
 def _r2(val: float) -> float:
     return float(Decimal(str(val)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _assert_can_analyze(log: FoodLog) -> None:
+    if log.is_clinically_verified:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Food log has already been clinically verified and cannot be re-analyzed by AI",
+        )
+    assert_transition_allowed(log.workflow_status, "AI_PROCESSED")
+    if log.ai_raw_output is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Food log has already been analyzed by AI",
+        )
+
+
+def _assert_can_clarify(log: FoodLog) -> None:
+    if log.is_clinically_verified:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Food log has already been clinically verified and cannot be modified by clarification",
+        )
+    if log.workflow_status not in {"AI_PROCESSED", "NEEDS_CLARIFICATION"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Clarification is only allowed from 'AI_PROCESSED' or 'NEEDS_CLARIFICATION', "
+                f"not '{log.workflow_status}'"
+            ),
+        )
+    assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
 
 
 async def _match_food_item(session: AsyncSession, label_th: str) -> FoodItem | None:
@@ -103,6 +135,9 @@ async def run_food_recognition_pipeline(
     adapter: VLMAdapter | None = None,
 ) -> dict[str, Any]:
     """Execute 2-Stage Hybrid Pipeline on a FoodLog without verifying it."""
+    # Pre-check state without holding a row lock during external VLM call
+    _assert_can_analyze(log)
+
     vlm = adapter or get_vlm_adapter()
     stage1 = await vlm.decompose_meal(
         meal_slot=log.meal_slot,
@@ -158,32 +193,48 @@ async def run_food_recognition_pipeline(
         ],
     }
 
-    log.ai_raw_output = snapshot
-    log.ai_confidence_score = Decimal(str(_r2(stage1.overall_confidence)))
-    # Strict AI Separation Guardrail
-    log.is_clinically_verified = False
+    # Re-load with row lock and populate_existing to prevent concurrent verify overwrite
+    locked_res = await session.execute(
+        select(FoodLog)
+        .where(FoodLog.id == log.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    locked_log = locked_res.scalar_one_or_none()
+    if locked_log is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
+    _assert_can_analyze(locked_log)
 
-    if not log.athlete_confirmed_items:
-        log.athlete_confirmed_items = matched_items
-        log.total_kcal = Decimal(str(_r2(total_kcal)))
-        log.total_pro_g = Decimal(str(_r2(total_pro)))
-        log.total_cho_g = Decimal(str(_r2(total_cho)))
-        log.total_fat_g = Decimal(str(_r2(total_fat)))
-        log.total_sodium_mg = Decimal(str(_r2(total_sodium)))
+    locked_log.ai_raw_output = snapshot
+    locked_log.ai_confidence_score = Decimal(str(_r2(stage1.overall_confidence)))
 
+    if not locked_log.athlete_confirmed_items:
+        locked_log.athlete_confirmed_items = matched_items
+        locked_log.total_kcal = Decimal(str(_r2(total_kcal)))
+        locked_log.total_pro_g = Decimal(str(_r2(total_pro)))
+        locked_log.total_cho_g = Decimal(str(_r2(total_cho)))
+        locked_log.total_fat_g = Decimal(str(_r2(total_fat)))
+        locked_log.total_sodium_mg = Decimal(str(_r2(total_sodium)))
+
+    # Advance strictly through state machine: SUBMITTED -> AI_PROCESSED (-> NEEDS_CLARIFICATION)
+    assert_transition_allowed(locked_log.workflow_status, "AI_PROCESSED")
     needs_clarification = (
         stage1.overall_confidence < 0.80 or len(stage1.clarification_questions) > 0
     )
-    log.workflow_status = "NEEDS_CLARIFICATION" if needs_clarification else "AI_PROCESSED"
+    if needs_clarification:
+        assert_transition_allowed("AI_PROCESSED", "NEEDS_CLARIFICATION")
+        locked_log.workflow_status = "NEEDS_CLARIFICATION"
+    else:
+        locked_log.workflow_status = "AI_PROCESSED"
     await session.flush()
 
     await ws_manager.publish_event(
-        log.organization_id,
+        locked_log.organization_id,
         "food_log.ai_processed",
         {
-            "food_log_id": str(log.id),
-            "athlete_id": str(log.athlete_id),
-            "workflow_status": log.workflow_status,
+            "food_log_id": str(locked_log.id),
+            "athlete_id": str(locked_log.athlete_id),
+            "workflow_status": locked_log.workflow_status,
             "overall_confidence": stage1.overall_confidence,
         },
     )
@@ -203,6 +254,13 @@ async def analyze_food_log(
     athlete = await verify_athlete_access(
         session, current_user, log.athlete_id, "detailed_food_logs"
     )
+    consent = await get_active_consent(session, athlete.id)
+    if consent is None or not consent.allow_ai_food_processing:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active PDPA consent required for AI food processing",
+        )
+    _assert_can_analyze(log)
     await run_food_recognition_pipeline(session, log, adapter=adapter)
     return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)
 
@@ -213,12 +271,17 @@ async def apply_clarification_to_log(
     log_id: UUID,
     clarification_qa: dict[str, Any],
 ):
-    log = await session.get(FoodLog, log_id)
+    log = (
+        await session.execute(
+            select(FoodLog).where(FoodLog.id == log_id).with_for_update()
+        )
+    ).scalar_one_or_none()
     if log is None or log.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
     athlete = await verify_athlete_access(
         session, current_user, log.athlete_id, "detailed_food_logs"
     )
+    _assert_can_clarify(log)
 
     base_items = (
         (log.ai_raw_output or {}).get("matched_items")
@@ -230,7 +293,6 @@ async def apply_clarification_to_log(
     log.athlete_confirmed_items = adjusted_items
     for k, v in totals.items():
         setattr(log, k, v)
-    log.is_clinically_verified = False  # AI + athlete answers still need Dietitian review
     log.workflow_status = "DIETITIAN_REVIEW"
     await session.flush()
 

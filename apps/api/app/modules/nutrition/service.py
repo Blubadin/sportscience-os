@@ -339,7 +339,11 @@ async def confirm_food_log(
     log_id: UUID,
     payload: FoodLogConfirmRequest,
 ) -> FoodLogResponse:
-    log = await session.get(FoodLog, log_id)
+    log = (
+        await session.execute(
+            select(FoodLog).where(FoodLog.id == log_id).with_for_update()
+        )
+    ).scalar_one_or_none()
     if log is None or log.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
     athlete = await verify_athlete_access(
@@ -450,7 +454,11 @@ async def verify_food_log(
     log_id: UUID,
     payload: FoodLogVerifyRequest,
 ) -> FoodLogResponse:
-    log = await session.get(FoodLog, log_id)
+    log = (
+        await session.execute(
+            select(FoodLog).where(FoodLog.id == log_id).with_for_update()
+        )
+    ).scalar_one_or_none()
     if log is None or log.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
     athlete = await verify_athlete_access(
