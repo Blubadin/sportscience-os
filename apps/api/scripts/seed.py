@@ -223,6 +223,7 @@ async def seed() -> None:
 
         dietitian_id = sid("user-dietitian-a")
         coach_id = sid("user-coach-a")
+        staff_id = sid("user-staff-a")
 
         for (
             key, code, user_id, team_id, pos, dob, sex, status, mode, gam_enabled,
@@ -272,7 +273,7 @@ async def seed() -> None:
                     },
                 )
 
-            # Care Assignments: Dietitian (detailed) + Coach (summary only, gated by consent)
+            # Care Assignments: Dietitian (detailed) + Coach (summary only, gated by consent) + Staff (summary)
             await upsert(
                 session,
                 AthleteCareAssignment,
@@ -295,6 +296,20 @@ async def seed() -> None:
                     "athlete_id": ath_id,
                     "staff_user_id": coach_id,
                     "assignment_role": "SC_COACH",
+                    "can_view_detailed_food_logs": False,
+                    "can_view_nutrition_summary": True,
+                },
+            )
+
+            await upsert(
+                session,
+                AthleteCareAssignment,
+                sid(f"{key}-assign-staff"),
+                {
+                    "organization_id": org_a_id,
+                    "athlete_id": ath_id,
+                    "staff_user_id": staff_id,
+                    "assignment_role": "SPORTS_SCIENCE_STAFF",
                     "can_view_detailed_food_logs": False,
                     "can_view_nutrition_summary": True,
                 },

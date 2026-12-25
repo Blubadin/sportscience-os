@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import desc, select
+from sqlalchemy import Select, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AppAsyncSessionLocal, set_tenant_context
@@ -122,6 +122,23 @@ async def get_active_consent(
     return result.scalar_one_or_none()
 
 
+def filter_accessible_athletes(query: Select, current_user: CurrentUser) -> Select:
+    """Limit a query on AthleteProfile to the athletes `profile_core` access allows."""
+    query = query.where(AthleteProfile.organization_id == current_user.organization_id)
+    if current_user.role == "ORG_ADMIN":
+        return query
+    if current_user.role == "ATHLETE":
+        return query.where(AthleteProfile.user_id == current_user.id)
+    assigned = AthleteProfile.id.in_(
+        select(AthleteCareAssignment.athlete_id).where(
+            AthleteCareAssignment.staff_user_id == current_user.id
+        )
+    )
+    if current_user.role == "SPORTS_DIETITIAN":
+        return query.where(assigned | (AthleteProfile.primary_dietitian_id == current_user.id))
+    return query.where(assigned)
+
+
 async def get_care_assignment(
     session: AsyncSession,
     athlete_id: UUID,
@@ -171,12 +188,16 @@ def compute_allowed_tabs(
             "communication",
         ]
     if role == "SC_COACH":
+        if not is_assigned:
+            return []
         tabs = ["overview"]
         if has_nutrition_summary_consent:
             tabs.append("nutrition")
         tabs.extend(["training", "performance", "recovery", "video", "communication"])
         return tabs
     if role == "SPORTS_SCIENCE_STAFF":
+        if not is_assigned:
+            return []
         return [
             "overview",
             "nutrition",
@@ -232,6 +253,20 @@ async def verify_athlete_access(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"ORG_ADMIN does not have access to scope '{scope}'",
         )
+
+    # Coaches and sports science staff only reach athletes assigned to them
+    if role in {"SC_COACH", "SPORTS_SCIENCE_STAFF"}:
+        staff_assignment = await get_care_assignment(session, athlete.id, current_user.id)
+        if staff_assignment is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Athlete is not assigned to this staff member",
+            )
+        if scope == "nutrition_summary" and not staff_assignment.can_view_nutrition_summary:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Nutrition summary permission not granted",
+            )
 
     # Strict SC_COACH Privacy Wall
     if role == "SC_COACH":

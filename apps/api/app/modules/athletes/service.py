@@ -8,6 +8,7 @@ from app.core.audit import record_audit_log
 from app.core.rbac import (
     CurrentUser,
     compute_allowed_tabs,
+    filter_accessible_athletes,
     get_active_consent,
     get_care_assignment,
     verify_athlete_access,
@@ -47,20 +48,7 @@ async def list_athletes(
     team_id: UUID | None = None,
     care_status: str | None = None,
 ) -> list[AthleteListItem]:
-    query = select(AthleteProfile).where(
-        AthleteProfile.organization_id == current_user.organization_id
-    )
-
-    if current_user.role == "ATHLETE":
-        query = query.where(AthleteProfile.user_id == current_user.id)
-    elif current_user.role == "SPORTS_DIETITIAN":
-        assigned_ids_subq = select(AthleteCareAssignment.athlete_id).where(
-            AthleteCareAssignment.staff_user_id == current_user.id
-        )
-        query = query.where(
-            (AthleteProfile.primary_dietitian_id == current_user.id)
-            | (AthleteProfile.id.in_(assigned_ids_subq))
-        )
+    query = filter_accessible_athletes(select(AthleteProfile), current_user)
 
     if team_id is not None:
         query = query.where(AthleteProfile.team_id == team_id)

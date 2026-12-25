@@ -3,10 +3,9 @@ from datetime import date, timedelta
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.rbac import CurrentUser
+from app.core.rbac import CurrentUser, filter_accessible_athletes
 from app.models import (
     AthleteAnthropometry,
-    AthleteCareAssignment,
     AthleteProfile,
     AthleteStreak,
     FoodLog,
@@ -28,19 +27,11 @@ async def get_dietitian_overview(
 ) -> DietitianOverviewResponse:
     today = date.today()
 
-    query = select(AthleteProfile).where(
-        AthleteProfile.organization_id == current_user.organization_id
-    )
-    if current_user.role == "SPORTS_DIETITIAN":
-        assigned_subq = select(AthleteCareAssignment.athlete_id).where(
-            AthleteCareAssignment.staff_user_id == current_user.id
-        )
-        query = query.where(
-            (AthleteProfile.primary_dietitian_id == current_user.id)
-            | (AthleteProfile.id.in_(assigned_subq))
-        )
+    query = filter_accessible_athletes(select(AthleteProfile), current_user)
     query = query.order_by(AthleteProfile.athlete_code)
     athletes = list((await session.execute(query)).scalars().all())
+    # Every count below must cover the same athletes as the list
+    athlete_ids = [ath.id for ath in athletes]
 
     teams = {
         t.id: t
@@ -79,7 +70,7 @@ async def get_dietitian_overview(
         (
             await session.execute(
                 select(func.count(FoodLog.id)).where(
-                    FoodLog.organization_id == current_user.organization_id,
+                    FoodLog.athlete_id.in_(athlete_ids),
                     FoodLog.workflow_status == "DIETITIAN_REVIEW",
                 )
             )
@@ -90,7 +81,7 @@ async def get_dietitian_overview(
     logged_today_res = await session.execute(
         select(FoodLog.athlete_id, func.count(FoodLog.id))
         .where(
-            FoodLog.organization_id == current_user.organization_id,
+            FoodLog.athlete_id.in_(athlete_ids),
             FoodLog.log_date == today,
         )
         .group_by(FoodLog.athlete_id)
@@ -197,7 +188,7 @@ async def get_dietitian_overview(
             (
                 await session.execute(
                     select(func.count(func.distinct(FoodLog.athlete_id))).where(
-                        FoodLog.organization_id == current_user.organization_id,
+                        FoodLog.athlete_id.in_(athlete_ids),
                         FoodLog.log_date == day,
                     )
                 )

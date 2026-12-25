@@ -30,6 +30,8 @@ Access requires 3 checks: **Tenant Isolation (`organization_id`)** + **Care Assi
 | Training / Performance / Recovery | Read Aggregated | **Read Summary (for EA/Fueling)** | **Full (Team)** | **Full (Team)** | Log Own / Read |
 | Chat / Feedback | None | Assigned Athletes | Assigned Athletes | Assigned Athletes | Assigned Staff |
 
+"(Team)" and "(Assigned)" both mean the staff member has an `athlete_care_assignments` row for that athlete. There is no separate team membership, so a coach or staff member without a row cannot see the athlete at all.
+
 ## 3. UX/UI Screen Architecture
 
 ### 3.1 Desktop Navigation (Left Sidebar — Navy `#101C2B`)
