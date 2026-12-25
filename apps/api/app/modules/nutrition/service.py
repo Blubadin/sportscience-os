@@ -19,15 +19,20 @@ from app.modules.nutrition.clarification import (
 )
 from app.modules.nutrition.schemas import (
     CustomFoodCreateRequest,
+    FoodItemResponse,
     FoodLogConfirmRequest,
     FoodLogCreateRequest,
     FoodLogItemInput,
+    FoodLogPreviewResponse,
     FoodLogResponse,
     FoodLogVerifyRequest,
     HydrationLogCreateRequest,
     HydrationLogResponse,
 )
 from app.modules.nutrition.state_machine import assert_transition_allowed
+
+
+TOTAL_FIELDS = ("total_kcal", "total_pro_g", "total_cho_g", "total_fat_g", "total_sodium_mg")
 
 
 def _q2(val: Decimal) -> Decimal:
@@ -64,6 +69,30 @@ async def search_foods(
 
     res = await session.execute(query.limit(max(1, min(limit, 50))))
     return list(res.scalars().all())
+
+
+async def food_responses_for_viewer(
+    session: AsyncSession, current_user: CurrentUser, foods: list[FoodItem]
+) -> list[FoodItemResponse]:
+    """Search results must not reveal numbers the athlete's display mode hides."""
+    mode = "FULL_MACROS"
+    if current_user.role == "ATHLETE":
+        mode = (
+            await session.execute(
+                select(AthleteProfile.nutrition_display_mode).where(
+                    AthleteProfile.user_id == current_user.id
+                )
+            )
+        ).scalar_one_or_none() or "ADHERENCE_ONLY"
+    hidden: dict[str, None] = {}
+    if mode != "FULL_MACROS":
+        hidden["energy_kcal"] = None
+    if mode == "ADHERENCE_ONLY":
+        hidden |= dict.fromkeys(
+            ("protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg", "leucine_g",
+             "supplement_meta")
+        )
+    return [FoodItemResponse.model_validate(f).model_copy(update=hidden) for f in foods]
 
 
 async def create_custom_food(
@@ -145,6 +174,12 @@ async def compute_deterministic_totals(
         cho = _q2(Decimal(food.carbs_g) * factor)
         fat = _q2(Decimal(food.fat_g) * factor)
         sodium = _q2(Decimal(food.sodium_mg or 0) * factor)
+        # Only a dietitian's VerifiedItemInput carries this; athletes cannot set it.
+        oil = _q2(Decimal(str(getattr(entry, "fat_adjustment_g", 0))))
+        if oil:
+            oil = max(oil, -fat)
+            fat += oil
+            kcal = max(Decimal("0.00"), kcal + oil * 9)
 
         totals["total_kcal"] += kcal
         totals["total_pro_g"] += pro
@@ -167,6 +202,7 @@ async def compute_deterministic_totals(
                 "carbs_g": float(cho),
                 "fat_g": float(fat),
                 "sodium_mg": float(sodium),
+                **({"fat_adjustment_g": float(oil)} if oil else {}),
             }
         )
 
@@ -185,7 +221,9 @@ def _mask_items(items: list | None, mode: str) -> list | None:
         if mode == "PORTION_BLOCKS":
             entry.pop("kcal", None)
         elif mode == "ADHERENCE_ONLY":
-            for k in ("kcal", "protein_g", "carbs_g", "fat_g", "sodium_mg"):
+            for k in (
+                "kcal", "protein_g", "carbs_g", "fat_g", "sodium_mg", "fat_adjustment_g"
+            ):
                 entry.pop(k, None)
         masked.append(entry)
     return masked
@@ -225,10 +263,21 @@ def _totals_incomplete(log: FoodLog) -> bool:
     """AI saw foods missing from the database and the athlete has not replaced them all."""
     if log.is_clinically_verified or not isinstance(log.ai_raw_output, dict):
         return False
+    unresolved = (log.clarification_qa or {}).get("unresolved_foods")
+    if unresolved is not None:
+        return bool(unresolved)
     unmatched = log.ai_raw_output.get("unmatched_items") or []
     matched = log.ai_raw_output.get("matched_items") or []
     current = log.athlete_confirmed_items or []
     return bool(unmatched) and len(current) < len(matched) + len(unmatched)
+
+
+def _visible_totals(values: dict[str, Any], *, viewer_role: str, mode: str) -> dict[str, Any]:
+    if viewer_role != "ATHLETE" or mode == "FULL_MACROS":
+        return values
+    if mode == "ADHERENCE_ONLY":
+        return dict.fromkeys(values)
+    return {**values, "total_kcal": None}
 
 
 def format_food_log_response(
@@ -277,18 +326,10 @@ def format_food_log_response(
         ),
         is_clinically_verified=log.is_clinically_verified,
         totals_incomplete=_totals_incomplete(log),
-        total_kcal=None if apply_blind else log.total_kcal,
-        total_pro_g=(
-            None if (apply_blind and mode == "ADHERENCE_ONLY") else log.total_pro_g
-        ),
-        total_cho_g=(
-            None if (apply_blind and mode == "ADHERENCE_ONLY") else log.total_cho_g
-        ),
-        total_fat_g=(
-            None if (apply_blind and mode == "ADHERENCE_ONLY") else log.total_fat_g
-        ),
-        total_sodium_mg=(
-            None if (apply_blind and mode == "ADHERENCE_ONLY") else log.total_sodium_mg
+        **_visible_totals(
+            {name: getattr(log, name) for name in TOTAL_FIELDS},
+            viewer_role=viewer_role,
+            mode=mode,
         ),
         reviewed_by=log.reviewed_by,
         reviewed_at=log.reviewed_at,
@@ -406,6 +447,56 @@ async def submit_for_review(
     )
 
 
+async def _resolve_confirmation(
+    session: AsyncSession, log: FoodLog, payload: FoodLogConfirmRequest
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any], dict[str, Any] | None]:
+    """Items, totals and Q&A record that confirming `payload` stores. Changes nothing."""
+    items = log.athlete_confirmed_items
+    totals = {name: getattr(log, name) for name in TOTAL_FIELDS}
+    qa = log.clarification_qa
+    if payload.athlete_confirmed_items is not None:
+        items, totals = await compute_deterministic_totals(
+            session, payload.athlete_confirmed_items
+        )
+    if payload.clarification_answers:
+        qa = resolve_clarification_answers(log.ai_raw_output, payload.clarification_answers)
+        items, totals = apply_clarification_answers(items or [], qa)
+    if payload.athlete_note and payload.athlete_note.strip():
+        qa = {**(qa or {}), "note": payload.athlete_note.strip()}
+    if payload.unresolved_foods is not None:
+        known = {
+            u["label_th"] for u in (log.ai_raw_output or {}).get("unmatched_items") or []
+        }
+        if not known.issuperset(payload.unresolved_foods):
+            raise HTTPException(
+                status_code=422, detail="unresolved_foods must be labels from the AI result"
+            )
+        qa = {**(qa or {}), "unresolved_foods": payload.unresolved_foods}
+    return items, totals, qa
+
+
+async def preview_food_log(
+    session: AsyncSession,
+    current_user: CurrentUser,
+    log_id: UUID,
+    payload: FoodLogConfirmRequest,
+) -> FoodLogPreviewResponse:
+    """Totals for the confirm screen, from the same code that confirming uses."""
+    log = await session.get(FoodLog, log_id)
+    if log is None or log.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
+    athlete = await verify_athlete_access(
+        session, current_user, log.athlete_id, "detailed_food_logs"
+    )
+    assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
+    _items, totals, _qa = await _resolve_confirmation(session, log, payload)
+    return FoodLogPreviewResponse(
+        **_visible_totals(
+            totals, viewer_role=current_user.role, mode=athlete.nutrition_display_mode
+        )
+    )
+
+
 async def confirm_food_log(
     session: AsyncSession,
     current_user: CurrentUser,
@@ -426,23 +517,11 @@ async def confirm_food_log(
     assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
 
     # Never overwrite ai_raw_output!
-    if payload.athlete_confirmed_items:
-        snapshot, totals = await compute_deterministic_totals(
-            session, payload.athlete_confirmed_items
-        )
-        log.athlete_confirmed_items = snapshot
-        for k, v in totals.items():
-            setattr(log, k, v)
-    if payload.clarification_answers:
-        log.clarification_qa = resolve_clarification_answers(
-            log.ai_raw_output, payload.clarification_answers
-        )
-        adjusted, totals = apply_clarification_answers(
-            log.athlete_confirmed_items or [], log.clarification_qa
-        )
-        log.athlete_confirmed_items = adjusted
-        for k, v in totals.items():
-            setattr(log, k, v)
+    items, totals, qa = await _resolve_confirmation(session, log, payload)
+    log.athlete_confirmed_items = items
+    log.clarification_qa = qa
+    for k, v in totals.items():
+        setattr(log, k, v)
 
     await submit_for_review(session, athlete, log)
     return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)

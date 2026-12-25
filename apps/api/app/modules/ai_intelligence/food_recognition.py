@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -47,6 +47,7 @@ from app.modules.gamification.engine import get_org_timezone
 from app.modules.nutrition.clarification import (
     _r2,
     apply_clarification_answers,
+    build_clarification_questions,
     resolve_clarification_answers,
 )
 from app.modules.nutrition.schemas import ClarificationAnswer
@@ -58,6 +59,10 @@ logger = logging.getLogger(__name__)
 MAX_CATALOG_FOODS = 500
 # Below this the model's catalog choice is only a suggestion for the athlete to confirm.
 MIN_CATALOG_CONFIDENCE = 0.6
+BLOCKED_DETAIL = {
+    "AGE": "AI food processing is only available to athletes aged 18 or older",
+    "CONSENT": "Active PDPA consent required for AI food processing",
+}
 VLM_ERROR_STATUS = {"unavailable": 503, "timeout": 504, "invalid_response": 502}
 TOTAL_COLUMNS = {
     "total_kcal": "kcal",
@@ -106,22 +111,39 @@ async def _assert_ai_allowed(
     athlete = await verify_athlete_access(
         session, current_user, log.athlete_id, "detailed_food_logs"
     )
-    if not is_adult(athlete.date_of_birth, await _org_today(session, athlete)):
+    blocked = await _blocked_reason(session, athlete)
+    if blocked is not None:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="AI food processing is only available to athletes aged 18 or older",
+            status_code=status.HTTP_403_FORBIDDEN, detail=BLOCKED_DETAIL[blocked]
         )
+    return athlete
+
+
+async def _blocked_reason(
+    session: AsyncSession, athlete: AthleteProfile
+) -> Literal["AGE", "CONSENT"] | None:
+    if not is_adult(athlete.date_of_birth, await _org_today(session, athlete)):
+        return "AGE"
     consent = await get_active_consent(session, athlete.id)
     if (
         consent is None
         or not consent.allow_ai_food_processing
         or consent.consent_version not in AI_CONSENT_VERSIONS
     ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Active PDPA consent required for AI food processing",
-        )
-    return athlete
+        return "CONSENT"
+    return None
+
+
+async def get_ai_photo_status(
+    session: AsyncSession, current_user: CurrentUser, athlete_id: UUID
+) -> Literal["AVAILABLE", "OFF", "AGE", "CONSENT"]:
+    """Lets the app offer AI only when an analysis would be accepted."""
+    athlete = await verify_athlete_access(
+        session, current_user, athlete_id, "detailed_food_logs"
+    )
+    if not settings.ai_photo_enabled:
+        return "OFF"
+    return await _blocked_reason(session, athlete) or "AVAILABLE"
 
 
 async def _org_today(session: AsyncSession, athlete: AthleteProfile) -> date:
@@ -212,14 +234,16 @@ async def _save_analysis(
 ) -> None:
     """Write the snapshot to a row-locked log without ever marking it verified."""
     matched, unmatched = await _match_detected_foods(session, stage1, catalog)
+    detected = [d.model_dump() for d in stage1.detected_items]
+    questions = build_clarification_questions(detected)
     log.ai_raw_output = {
         "stage1_provider": stage1.provider,
         "stage1_model": stage1.model,
         "overall_confidence": stage1.overall_confidence,
-        "detected_items": [d.model_dump() for d in stage1.detected_items],
+        "detected_items": detected,
         "matched_items": matched,
         "unmatched_items": unmatched,
-        "clarification_questions": [q.model_dump() for q in stage1.clarification_questions],
+        "clarification_questions": questions,
     }
     log.ai_confidence_score = Decimal(str(_r2(stage1.overall_confidence)))
 
@@ -231,7 +255,8 @@ async def _save_analysis(
     # Advance strictly through state machine: SUBMITTED -> AI_PROCESSED (-> NEEDS_CLARIFICATION)
     assert_transition_allowed(log.workflow_status, "AI_PROCESSED")
     log.workflow_status = "AI_PROCESSED"
-    if stage1.overall_confidence < 0.80 or stage1.clarification_questions or unmatched:
+    asks_about_oil = any(q["id"] == "oil_usage" for q in questions)
+    if stage1.overall_confidence < 0.80 or asks_about_oil or unmatched:
         assert_transition_allowed(log.workflow_status, "NEEDS_CLARIFICATION")
         log.workflow_status = "NEEDS_CLARIFICATION"
     await session.flush()

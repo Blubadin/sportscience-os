@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -10,6 +10,7 @@ from app.core.rbac import CurrentUser, get_current_user, get_tenant_db, require_
 from app.modules.ai_intelligence.food_recognition import (
     analyze_food_log,
     apply_clarification_to_log,
+    get_ai_photo_status,
 )
 from app.modules.ai_intelligence.weekly_summary import generate_weekly_summary
 from app.modules.nutrition.schemas import ClarificationAnswer, FoodLogResponse
@@ -21,6 +22,21 @@ class ClarificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answers: list[ClarificationAnswer] = Field(default_factory=list, max_length=2)
+
+
+class AIPhotoStatusResponse(BaseModel):
+    status: Literal["AVAILABLE", "OFF", "AGE", "CONSENT"]
+
+
+@router.get("/athletes/{athlete_id}/photo-status", response_model=AIPhotoStatusResponse)
+async def ai_photo_status(
+    athlete_id: UUID,
+    current_user: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> AIPhotoStatusResponse:
+    return AIPhotoStatusResponse(
+        status=await get_ai_photo_status(session, current_user, athlete_id)
+    )
 
 
 @router.post("/food-logs/{log_id}/analyze", response_model=FoodLogResponse)

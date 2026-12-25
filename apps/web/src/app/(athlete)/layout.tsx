@@ -79,7 +79,7 @@ export default function AthleteMobileLayout({
             type="button"
             onClick={() => setLoggerOpen(true)}
             aria-label="บันทึกอาหาร"
-            className="fixed bottom-20 left-1/2 translate-x-[120px] sm:translate-x-[130px] z-30 inline-flex items-center gap-1.5 px-4 h-12 rounded-full bg-teal-primary hover:bg-teal-primary/90 text-white shadow-lg text-xs font-semibold transition-transform active:scale-95"
+            className="fixed bottom-20 right-4 sm:right-auto sm:left-1/2 sm:translate-x-[80px] z-30 inline-flex items-center gap-1.5 px-4 h-12 rounded-full bg-teal-primary hover:bg-teal-primary/90 text-white shadow-lg text-xs font-semibold transition-transform active:scale-95"
           >
             <Plus className="w-4 h-4" />
             บันทึกอาหาร

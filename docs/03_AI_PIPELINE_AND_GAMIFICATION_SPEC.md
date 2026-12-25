@@ -37,13 +37,17 @@ Never let a Vision LLM guess final Thai food macros freehand:
    - Provider-agnostic adapter interface with **Gemini** (`AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `AI_MODEL`) and deterministic **`MockVLMAdapter`** (`AI_PROVIDER=mock`). Adding another provider also needs a new consent version that names it.
    - The adapter receives the photo bytes (JPEG, no metadata), meal slot, athlete note (max 500 chars) and food names under short keys. It never receives athlete identity, and prompts, photos and answers are never logged.
    - The model may pick a `food_key` from that list. The server checks the key; below 0.6 item confidence the choice is only a suggestion.
-   - Strict Pydantic JSON output containing: `detected_items` (`label_th`, `cooking_method`, `estimated_grams`, `household_unit`, `confidence`), `clarification_questions` (maximum **2** targeted questions only for hidden variables like oil usage or portion eaten), and `overall_confidence`.
+   - Strict Pydantic JSON output containing: `detected_items` (`label_th`, `cooking_method`, `estimated_grams`, `household_unit`, `confidence`), and `overall_confidence`.
+   - Clarification questions are written by the server, not the AI (`nutrition/clarification.py`): at most **2**, `oil_usage` (only when a dish is `STIR_FRIED` or `FRIED`) and `portion_consumed`. Their numeric effects are fixed so the same answer always counts the same. **A sports dietitian must approve these values before real use:** oil less -5 g, normal 0, more +10 g fat; portion 0.5 / 0.8 / 1 / 1.5. Oil scales with the portion eaten.
 2. **Stage 2 — Deterministic Nutrition Lookup (`food_recognition.py`):**
    - Match each `label_th` to `food_items` by exact name (ignoring spacing/case) or an approved alias in `food_matching.py`. **Never** count a fuzzy match towards totals.
    - Foods without a match go to `ai_raw_output.unmatched_items` with up to 3 `pg_trgm` suggestions for the athlete to pick from; the log moves to `NEEDS_CLARIFICATION` and responses carry `totals_incomplete = true` until they are replaced or the Dietitian verifies.
    - Compute macros deterministically from `food_items` per-100g values × grams.
    - Store Stage 1 + Stage 2 snapshot in `ai_raw_output`. **NEVER** set `is_clinically_verified = true`.
    - The athlete answers with `question_id` + `option_index` only. The server reads the effect from the stored `ai_raw_output` (portion multipliers multiply, fat deltas add; clamped to `0.1–2.0x` and `-25..+40 g`), then saves into `athlete_confirmed_items`. Clients never send multipliers or fat deltas.
+   - `POST /food-logs/{id}/preview` returns the totals that `confirm` would store, using the same code and the athlete's display mode. It stores nothing.
+   - `confirm` also takes `athlete_note` and `unresolved_foods` (AI labels the athlete ate but could not find). Both reach the dietitian in `clarification_qa`.
+   - The oil effect is stored as `fat_adjustment_g` on one item. The dietitian keeps or removes it when verifying.
    - `POST /clarify` and `PATCH /confirm` finish the same way: `DIETITIAN_REVIEW`, one `MEAL_LOGGED` streak event, and `food_log.review_ready`.
 
 ### 2.1 Rules for sending a meal to an external AI

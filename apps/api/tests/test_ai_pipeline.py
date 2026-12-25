@@ -11,11 +11,11 @@ DEMO_PASS = "DemoPass!2026"
 SEED_NS = uuid.UUID("a4b8f19c-2e57-4c11-9d2a-000000000001")
 ATH_001_ID = uuid.uuid5(SEED_NS, "ath-001")
 
-# Options offered by MockVLMAdapter: +10 g fat, and half a plate.
+# A lot of oil, and half a plate.
 HALF_PLATE_AND_OILY = {
     "answers": [
         {"question_id": "oil_usage", "option_index": 2},
-        {"question_id": "portion_consumed", "option_index": 2},
+        {"question_id": "portion_consumed", "option_index": 0},
     ]
 }
 
@@ -49,10 +49,10 @@ def test_clarification_qa_adjusts_macros_deterministically():
     adjusted, totals = apply_clarification_answers(
         base, {"portion_consumed": 0.5, "oil_usage_fat_delta_g": 10.0}
     )
-    # 0.5x -> portion 100g, fat 6g + 10g oil = 16g, kcal 200 + (10*9) = 290
+    # 0.5x -> portion 100g, fat 6g + 5g oil = 11g, kcal 200 + (5*9) = 245
     assert adjusted[0]["portion_g"] == 100.0
-    assert totals["total_fat_g"] == Decimal("16.00")
-    assert totals["total_kcal"] == Decimal("290.00")
+    assert totals["total_fat_g"] == Decimal("11.00")
+    assert totals["total_kcal"] == Decimal("245.00")
 
 
 async def test_two_stage_ai_pipeline_and_weekly_summary_guardrails(
