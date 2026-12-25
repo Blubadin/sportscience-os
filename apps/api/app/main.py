@@ -14,8 +14,14 @@ from app.modules.communication.ws_manager import ws_manager
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.gamification.router import router as gamification_router
 from app.modules.iam.router import router as iam_router
+from app.modules.integrations.api_keys import router as api_keys_router
+from app.modules.integrations.sports_scout_router import router as sports_scout_router
 from app.modules.nutrition.plan_router import router as plan_router
 from app.modules.nutrition.router import router as nutrition_router
+from app.modules.sports_science.cross_module_service import router as cross_module_router
+from app.modules.sports_science.performance_router import router as performance_router
+from app.modules.sports_science.recovery_router import router as recovery_router
+from app.modules.sports_science.training_router import router as training_router
 
 
 @asynccontextmanager
@@ -49,6 +55,12 @@ app.include_router(plan_router)
 app.include_router(communication_router)
 app.include_router(gamification_router)
 app.include_router(ai_router)
+app.include_router(training_router)
+app.include_router(performance_router)
+app.include_router(recovery_router)
+app.include_router(cross_module_router)
+app.include_router(api_keys_router)
+app.include_router(sports_scout_router)
 
 
 @app.get("/health", tags=["System"])
