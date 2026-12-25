@@ -49,6 +49,24 @@ export default function AthleteHomePage() {
   const [urine, setUrine] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [flameRefresh, setFlameRefresh] = useState(0);
+  const [sleepHours, setSleepHours] = useState("7.5");
+  const [soreness, setSoreness] = useState("2");
+  const [giFlag, setGiFlag] = useState(false);
+
+  const saveRecovery = async () => {
+    if (!athlete) return;
+    await apiFetch(`/api/v1/athletes/${athlete.id}/recovery-logs`, {
+      method: "POST",
+      body: JSON.stringify({
+        sleep_hours: Number(sleepHours),
+        muscle_soreness: Number(soreness),
+        gi_distress_flag: giFlag,
+      }),
+    });
+    setToast("บันทึกการฟื้นฟูเรียบร้อย (+5 แต้ม)");
+    setTimeout(() => setToast(null), 2500);
+    await loadData();
+  };
 
   const loadData = async () => {
     const list = await apiFetch<AthleteBasic[]>("/api/v1/athletes");
@@ -217,6 +235,54 @@ export default function AthleteHomePage() {
             })}
           </div>
         </div>
+      </section>
+
+      {/* 30-Second Daily Recovery Check-in */}
+      <section className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-ink-primary">
+          เช็กอินการฟื้นฟู (30 วินาที)
+        </h2>
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <label className="space-y-1">
+            <span className="text-ink-muted">ชั่วโมงการนอน</span>
+            <input
+              type="number"
+              step="0.5"
+              min="0"
+              max="16"
+              value={sleepHours}
+              onChange={(e) => setSleepHours(e.target.value)}
+              className="w-full rounded-lg border border-border-subtle px-2.5 py-1.5 tabular-nums"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-ink-muted">เมื่อยล้า (1–5)</span>
+            <input
+              type="number"
+              min="1"
+              max="5"
+              value={soreness}
+              onChange={(e) => setSoreness(e.target.value)}
+              className="w-full rounded-lg border border-border-subtle px-2.5 py-1.5 tabular-nums"
+            />
+          </label>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-ink-secondary">
+          <input
+            type="checkbox"
+            checked={giFlag}
+            onChange={(e) => setGiFlag(e.target.checked)}
+            className="accent-amber-warning"
+          />
+          มีอาการท้องอืด/ปวดท้องขณะซ้อม (GI Distress)
+        </label>
+        <button
+          type="button"
+          onClick={() => void saveRecovery()}
+          className="w-full py-2 rounded-xl bg-navy-primary text-white text-xs font-medium"
+        >
+          บันทึกเช็กอินการฟื้นฟู (+5 แต้ม)
+        </button>
       </section>
 
       {/* Today's Meals Summary */}

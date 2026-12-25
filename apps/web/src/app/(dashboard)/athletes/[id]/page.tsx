@@ -17,6 +17,7 @@ import {
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-store";
 import { EmptyModuleState } from "@/components/ui/EmptyModuleState";
+import { OverviewCrossModule } from "@/components/athletes/OverviewCrossModule";
 import {
   StatusBadge,
   careStatusLabel,
@@ -267,7 +268,9 @@ export default function AthleteProfilePage() {
 
       {/* Active Tab Content */}
       {activeTab === "overview" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="space-y-5">
+          <OverviewCrossModule athleteId={profile.id} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-surface border border-border-subtle rounded-xl p-5 space-y-1">
             <p className="text-xs text-ink-muted">น้ำหนักล่าสุด</p>
             <p className="text-2xl font-semibold tabular-nums text-ink-primary">
@@ -315,6 +318,7 @@ export default function AthleteProfilePage() {
               Fueling Flame Engine (Asia/Bangkok)
             </p>
           </div>
+        </div>
         </div>
       )}
 
