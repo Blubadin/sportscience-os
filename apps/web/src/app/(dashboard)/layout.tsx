@@ -124,7 +124,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen flex bg-canvas">
       {/* Left Sidebar — Navy #101C2B */}
-      <aside className="w-60 shrink-0 bg-navy-primary text-slate-200 flex flex-col border-r border-navy-hover">
+      <aside className="w-60 shrink-0 sticky top-0 h-screen bg-navy-primary text-slate-200 flex flex-col border-r border-navy-hover">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-navy-hover">
           <div className="w-8 h-8 rounded-lg bg-teal-primary text-white flex items-center justify-center shrink-0">
             <Activity className="w-4 h-4" />

@@ -5,6 +5,7 @@ import { CheckCircle2, Droplets, Flame, MessageSquare } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-store";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { AthleteFlameCard } from "@/components/gamification/AthleteFlameCard";
 
 interface AthleteBasic {
   id: string;
@@ -47,6 +48,7 @@ export default function AthleteHomePage() {
   const [fluidToday, setFluidToday] = useState(0);
   const [urine, setUrine] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [flameRefresh, setFlameRefresh] = useState(0);
 
   const loadData = async () => {
     const list = await apiFetch<AthleteBasic[]>("/api/v1/athletes");
@@ -60,11 +62,16 @@ export default function AthleteHomePage() {
     ]);
     setLogs(foodRes);
     setFluidToday(hydRes.reduce((sum, h) => sum + h.fluid_ml, 0));
+    setFlameRefresh((k) => k + 1);
   };
 
   useEffect(() => {
     void loadData();
-    const handler = () => void loadData();
+    const handler = () => {
+      setToast("+15 แต้ม เติมไฟสำเร็จ!");
+      setTimeout(() => setToast(null), 3000);
+      void loadData();
+    };
     window.addEventListener("ss:food-logged", handler);
     return () => window.removeEventListener("ss:food-logged", handler);
   }, []);
@@ -79,14 +86,18 @@ export default function AthleteHomePage() {
       }),
     });
     if (urineScore) setUrine(urineScore);
-    setToast(`บันทึกน้ำดื่ม +${ml} ml เรียบร้อย`);
+    setToast(
+      ml > 0
+        ? `บันทึกน้ำดื่ม +${ml} ml เรียบร้อย (+5 แต้ม)`
+        : "บันทึกสีปัสสาวะเรียบร้อย (+5 แต้ม)"
+    );
     setTimeout(() => setToast(null), 2500);
     await loadData();
   };
 
   const handleAcknowledge = async (logId: string) => {
     await apiFetch(`/api/v1/food-logs/${logId}/acknowledge`, { method: "POST" });
-    setToast("รับทราบคำแนะนำแล้ว");
+    setToast("รับทราบคำแนะนำแล้ว (+5 แต้ม)");
     setTimeout(() => setToast(null), 2500);
     await loadData();
   };
@@ -116,6 +127,11 @@ export default function AthleteHomePage() {
           <CheckCircle2 className="w-4 h-4" />
           {toast}
         </div>
+      )}
+
+      {/* Fueling Flame Hero Widget (auto-hides if gamification_enabled=false) */}
+      {athlete && (
+        <AthleteFlameCard athleteId={athlete.id} refreshKey={flameRefresh} />
       )}
 
       {/* Day Type Card */}
@@ -189,7 +205,9 @@ export default function AthleteHomePage() {
                   type="button"
                   onClick={() => void quickAddWater(0, score)}
                   style={{ backgroundColor: hex }}
-                  className={`h-7 rounded-md text-[10px] font-semibold text-slate-800 border ${
+                  className={`h-7 rounded-md text-[10px] font-semibold border ${
+                    idx >= 6 ? "text-white" : "text-slate-800"
+                  } ${
                     urine === score ? "ring-2 ring-navy-primary" : "border-slate-300/60"
                   }`}
                 >

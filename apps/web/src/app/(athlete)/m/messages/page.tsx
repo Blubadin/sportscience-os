@@ -47,7 +47,9 @@ export default function AthleteMessagesPage() {
     if (!user || !athleteId) return;
     const { accessToken } = getStoredTokens();
     if (!accessToken) return;
-    const wsBase = API_BASE_URL.replace(/^http/, "ws");
+    const wsBase = API_BASE_URL
+      ? API_BASE_URL.replace(/^http/, "ws")
+      : `ws://${window.location.hostname}:8000`;
     const ws = new WebSocket(
       `${wsBase}/api/v1/ws/organizations/${user.organization_id}/events?token=${encodeURIComponent(accessToken)}`
     );

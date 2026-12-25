@@ -74,7 +74,7 @@ export default function AthleteMobileLayout({
         </main>
 
         {/* Prominent Teal FAB */}
-        {athlete && (
+        {athlete && !loggerOpen && (
           <button
             type="button"
             onClick={() => setLoggerOpen(true)}
