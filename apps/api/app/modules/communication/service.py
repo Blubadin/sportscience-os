@@ -91,6 +91,7 @@ async def create_message(
 
     if broadcast:
         await ws_manager.publish_event(
+            session,
             athlete.organization_id,
             "message.created",
             response.model_dump(mode="json"),

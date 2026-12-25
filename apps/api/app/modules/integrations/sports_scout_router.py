@@ -88,6 +88,14 @@ async def ingest_sports_scout_session(
                     detail=f"Athlete code '{payload.athlete_code}' not found in organization",
                 )
 
+            # The day's EEE total, EA and alert depend on every session of this athlete, so
+            # different sessions of one athlete must be serialized too. Always taken after
+            # the external_session_id lock above, so the lock order cannot deadlock.
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+                {"k": f"sports-scout-athlete:{athlete.id}"},
+            )
+
             # Idempotent upsert on (organization_id, 'SPORTS_SCOUT_V2', external_session_id)
             existing_res = await session.execute(
                 select(TrainingSession).where(
@@ -213,6 +221,7 @@ async def ingest_sports_scout_session(
                     alert_created = True
 
                     await ws_manager.publish_event(
+                        session,
                         org_id,
                         "attention.alert_created",
                         {
@@ -223,6 +232,7 @@ async def ingest_sports_scout_session(
                             "estimated_eee_kcal": eee_kcal,
                             "day_total_eee_kcal": day_total_eee_kcal,
                         },
+                        recipient_user_id=athlete.primary_dietitian_id,
                     )
 
             return {

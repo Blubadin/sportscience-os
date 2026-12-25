@@ -428,3 +428,39 @@ async def test_c4_concurrent_webhook_ingest_is_serialized_and_idempotent(
         assert len(notifs) <= 1
     finally:
         await _cleanup_scout(owner_session, key_id=key_id, session_ids=session_ids)
+
+
+async def test_concurrent_different_sessions_same_day_count_each_other(
+    api_client: AsyncClient, owner_session
+):
+    import asyncio
+
+    admin = await _login(api_client, "admin@kasem-demo.local")
+    key_id, raw_key = await _create_scout_key(api_client, admin["access_token"])
+    session_ids: list[uuid.UUID] = []
+
+    async def _post(day: int, hour: int):
+        return await api_client.post(
+            "/api/v1/integrations/sports-scout/sessions",
+            headers={"X-API-Key": raw_key},
+            json={
+                "external_session_id": f"scout_pair_{uuid.uuid4().hex}",
+                "athlete_code": "ATH-2026-001",
+                "sport": "BADMINTON",
+                "session_type": "MATCH",
+                "started_at": f"2026-10-{day:02d}T{hour:02d}:00:00+07:00",
+                "duration_min": 60,
+                "intensity_summary": {"estimated_eee_kcal": 400},
+            },
+        )
+
+    try:
+        # Several rounds, since the race does not lose on every attempt
+        for day in range(1, 9):
+            results = await asyncio.gather(_post(day, 9), _post(day, 15))
+            for r in results:
+                assert r.status_code == 200, r.text
+                session_ids.append(uuid.UUID(r.json()["training_session_id"]))
+            assert sorted(r.json()["day_total_eee_kcal"] for r in results) == [400.0, 800.0]
+    finally:
+        await _cleanup_scout(owner_session, key_id=key_id, session_ids=session_ids)

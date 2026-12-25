@@ -292,6 +292,7 @@ async def create_food_log(
         log, viewer_role=current_user.role, athlete=athlete
     )
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "food_log.status_changed",
         {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},
@@ -375,6 +376,7 @@ async def confirm_food_log(
     )
 
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "food_log.review_ready",
         {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},
@@ -510,11 +512,13 @@ async def verify_food_log(
     )
 
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "food_log.status_changed",
         {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},
     )
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "message.created",
         {
@@ -553,6 +557,7 @@ async def acknowledge_food_log(
     )
 
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "food_log.status_changed",
         {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},

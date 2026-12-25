@@ -213,6 +213,7 @@ async def record_activity(
         await session.flush()
 
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "streak.updated",
         {
@@ -519,6 +520,7 @@ async def send_dietitian_nudge(
     await session.flush()
 
     await ws_manager.publish_event(
+        session,
         athlete.organization_id,
         "streak.nudge",
         {"athlete_id": str(athlete.id), "message": message, "date": local_today.isoformat()},
