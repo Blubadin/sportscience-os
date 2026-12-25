@@ -37,7 +37,12 @@ export function WeeklyAISummaryCard({ athleteId }: { athleteId: string }) {
       );
       setSummary(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "สร้างรายงานไม่สำเร็จ");
+      if (err instanceof ApiError && err.status === 403) {
+        setSummary(null);
+        setError("คุณไม่มีสิทธิ์ดูสรุปรายงานโภชนาการรายสัปดาห์ของนักกีฬารายนี้");
+      } else {
+        setError(err instanceof ApiError ? err.message : "สร้างรายงานไม่สำเร็จ");
+      }
     } finally {
       setLoading(false);
     }

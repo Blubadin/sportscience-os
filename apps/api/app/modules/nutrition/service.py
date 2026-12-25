@@ -186,6 +186,18 @@ def _mask_items(items: list | None, mode: str) -> list | None:
     return masked
 
 
+def _mask_ai_raw_output(
+    ai_raw_output: dict[str, Any] | None, mode: str
+) -> dict[str, Any] | None:
+    if not isinstance(ai_raw_output, dict) or mode == "FULL_MACROS":
+        return ai_raw_output
+    masked_output = dict(ai_raw_output)
+    matched = masked_output.get("matched_items")
+    if isinstance(matched, list):
+        masked_output["matched_items"] = _mask_items(matched, mode)
+    return masked_output
+
+
 def format_food_log_response(
     log: FoodLog,
     *,
@@ -209,7 +221,11 @@ def format_food_log_response(
         photo_urls=list(log.photo_urls or []),
         raw_athlete_input=log.raw_athlete_input,
         workflow_status=log.workflow_status,
-        ai_raw_output=log.ai_raw_output,
+        ai_raw_output=(
+            _mask_ai_raw_output(log.ai_raw_output, mode)
+            if apply_blind
+            else log.ai_raw_output
+        ),
         ai_confidence_score=log.ai_confidence_score,
         clarification_qa=log.clarification_qa,
         athlete_confirmed_items=(
