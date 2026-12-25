@@ -4269,7 +4269,7 @@
             "maxLength": 64,
             "minLength": 1,
             "title": "Consent Version",
-            "default": "PDPA-v1.0"
+            "default": "PDPA-v1.1"
           },
           "share_nutrition_summary_with_coach": {
             "type": "boolean",
@@ -4279,7 +4279,7 @@
           "allow_ai_food_processing": {
             "type": "boolean",
             "title": "Allow Ai Food Processing",
-            "default": true
+            "default": false
           },
           "reason": {
             "anyOf": [

@@ -21,12 +21,16 @@ interface ConsentRecord {
   revoked_at: string | null;
 }
 
+// v1.1 is the first text that names the external AI recipient (see core/consent.py).
+const CONSENT_VERSION = "PDPA-v1.1";
+
 export default function PdpaConsentPage() {
   const { user, loading: authLoading } = useAuth();
   const [athlete, setAthlete] = useState<AthleteListItem | null>(null);
   const [history, setHistory] = useState<ConsentRecord[]>([]);
   const [shareWithCoach, setShareWithCoach] = useState(false);
-  const [allowAi, setAllowAi] = useState(true);
+  const [allowAi, setAllowAi] = useState(false);
+  const [needsAiRenewal, setNeedsAiRenewal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +50,10 @@ export default function PdpaConsentPage() {
           const active = consents.find((c) => c.revoked_at === null);
           if (active) {
             setShareWithCoach(active.share_nutrition_summary_with_coach);
-            setAllowAi(active.allow_ai_food_processing);
+            // An older consent never covered sending data out, so it must be given again.
+            const isCurrent = active.consent_version === CONSENT_VERSION;
+            setAllowAi(isCurrent && active.allow_ai_food_processing);
+            setNeedsAiRenewal(!isCurrent && active.allow_ai_food_processing);
           }
         }
       } catch (err) {
@@ -66,7 +73,7 @@ export default function PdpaConsentPage() {
         {
           method: "POST",
           body: JSON.stringify({
-            consent_version: "PDPA-v1.0",
+            consent_version: CONSENT_VERSION,
             share_nutrition_summary_with_coach: shareWithCoach,
             allow_ai_food_processing: allowAi,
             reason: "Updated from Thai PDPA consent screen",
@@ -81,6 +88,7 @@ export default function PdpaConsentPage() {
             : c
         ),
       ]);
+      setNeedsAiRenewal(false);
       setMessage("บันทึกความยินยอมตาม PDPA มาตรา 26 เรียบร้อยแล้ว");
     } catch (err) {
       setError(
@@ -166,11 +174,33 @@ export default function PdpaConsentPage() {
             />
             <div className="space-y-1">
               <p className="text-sm font-medium text-ink-primary">
-                อนุญาตให้ AI ช่วยวิเคราะห์ภาพอาหารและสรุปแนวโน้มเบื้องต้น
+                อนุญาตให้ส่งข้อมูลมื้ออาหารให้ AI ภายนอก (Google Gemini) ช่วยวิเคราะห์
               </p>
-              <p className="text-xs text-ink-secondary">
-                ผลจาก AI เป็นเพียงข้อมูลช่วยตัดสินใจและต้องผ่านการตรวจสอบโดยนักโภชนาการกีฬาก่อนนำไปใช้งาน
-              </p>
+              {needsAiRenewal && (
+                <p className="text-xs font-medium text-ink-primary bg-amber-soft border border-amber-warning/30 rounded-lg px-2.5 py-1.5">
+                  ข้อความยินยอมมีการเปลี่ยนแปลง กรุณาอ่านและเลือกใหม่
+                  ระหว่างนี้ระบบจะไม่ส่งข้อมูลให้ AI
+                </p>
+              )}
+              <ul className="text-xs text-ink-secondary list-disc pl-4 space-y-0.5">
+                <li>
+                  <strong>ผู้รับข้อมูล:</strong> Google (Gemini API)
+                  ซึ่งอาจประมวลผลในต่างประเทศ และเก็บข้อมูลไว้ช่วงหนึ่งตามเงื่อนไขของ Google
+                </li>
+                <li>
+                  <strong>ข้อมูลที่ส่ง:</strong> รูปอาหาร (ลบพิกัด GPS และข้อมูลเครื่องแล้ว)
+                  ช่วงมื้อ และข้อความที่คุณพิมพ์ ระบบไม่ส่งชื่อหรือรหัสนักกีฬา
+                  จึงไม่ควรพิมพ์ข้อมูลส่วนตัวหรือถ่ายติดใบหน้าบุคคล
+                </li>
+                <li>
+                  <strong>วัตถุประสงค์:</strong>{" "}
+                  ช่วยระบุชนิดและปริมาณอาหารเท่านั้น โดยนักโภชนาการเป็นผู้ตรวจสอบก่อนนำไปใช้
+                </li>
+                <li>
+                  ไม่อนุญาตก็ยังบันทึกอาหารเองได้ตามปกติ และถอนความยินยอมได้ทุกเมื่อ
+                  โดยจะหยุดส่งข้อมูลครั้งต่อไปทันที
+                </li>
+              </ul>
             </div>
           </label>
 

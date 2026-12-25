@@ -13,7 +13,7 @@
 | **Backend API (Modular Monolith)** | Python 3.12, FastAPI, SQLAlchemy 2.0 (async + `asyncpg`), Alembic, Pydantic v2, JWT + bcrypt |
 | **Database & Storage** | PostgreSQL 16 (`pg_trgm` + Multi-Tenant `FORCE ROW LEVEL SECURITY`), Redis 7, MinIO S3 |
 | **Async & Real-Time** | FastAPI `BackgroundTasks` + Redis Pub/Sub backing WebSocket Manager |
-| **AI Pipeline** | 2-Stage Hybrid VLM + Deterministic DB Lookup (Gemini API primary, OpenAI optional, `MockVLMAdapter` for CI/Tests) |
+| **AI Pipeline** | 2-Stage Hybrid VLM + Deterministic DB Lookup (Gemini API, `MockVLMAdapter` for CI/Tests; ปิดเป็นค่าเริ่มต้นด้วย `AI_PHOTO_ENABLED`) |
 | **Shared Contracts** | `packages/contracts/openapi.json` (Exported from FastAPI) |
 | **Language** | UI ภาษาไทยเป็นหลัก (คงศัพท์เทคนิคอังกฤษ เช่น `RMR`, `EA`, `sRPE`, `ACWR`) / โค้ดและ API เป็นอังกฤษ |
 

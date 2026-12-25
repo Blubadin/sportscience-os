@@ -130,7 +130,7 @@ async def test_sc_coach_nutrition_summary_requires_active_pdpa_consent(
         f"/api/v1/athletes/{ATH_001_ID}/consents",
         headers=_auth_header(admin["access_token"]),
         json={
-            "consent_version": "PDPA-v1.0",
+            "consent_version": "PDPA-v1.1",
             "share_nutrition_summary_with_coach": True,
             "allow_ai_food_processing": True,
             "reason": "Restore seeded consent state",

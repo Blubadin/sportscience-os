@@ -292,7 +292,7 @@ async def test_b_concurrent_verify_during_vlm_blocks_overwrite(
         log_id = uuid.UUID(create_res.json()["id"])
 
         class RacingVLMAdapter(VLMAdapter):
-            async def decompose_meal(self, *, meal_slot, raw_text=None, photo_url=None):
+            async def decompose_meal(self, **_):
                 # Simulate dietitian verifying this log while VLM is running
                 await owner_session.execute(
                     update(FoodLog)
@@ -391,7 +391,7 @@ async def test_b_ai_consent_disabled_returns_403_without_calling_vlm(
             def __init__(self):
                 self.called = False
 
-            async def decompose_meal(self, *, meal_slot, raw_text=None, photo_url=None):
+            async def decompose_meal(self, **_):
                 self.called = True
                 return VLMDecompositionResult(detected_items=[], overall_confidence=0.9, provider="spy")
 
