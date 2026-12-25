@@ -117,3 +117,27 @@ class DetailedFoodLogItem(BaseModel):
     total_pro_g: Decimal | None = None
     total_cho_g: Decimal | None = None
     total_fat_g: Decimal | None = None
+
+
+class StaffUserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    full_name: str
+    email: str
+    role: str
+
+
+class CareTeamMemberResponse(BaseModel):
+    staff_user_id: UUID
+    full_name: str
+    email: str
+    role: str
+    is_active: bool
+    is_primary_dietitian: bool
+    can_view_nutrition_summary: bool
+
+
+class CareAssignmentRequest(BaseModel):
+    is_primary_dietitian: bool = False
+    can_view_nutrition_summary: bool = True

@@ -789,6 +789,220 @@
         }
       }
     },
+    "/api/v1/athletes/care-team/assignable-staff": {
+      "get": {
+        "tags": [
+          "Athletes"
+        ],
+        "summary": "List Assignable Staff",
+        "operationId": "list_assignable_staff_api_v1_athletes_care_team_assignable_staff_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StaffUserResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Assignable Staff Api V1 Athletes Care Team Assignable Staff Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/athletes/{athlete_id}/care-team": {
+      "get": {
+        "tags": [
+          "Athletes"
+        ],
+        "summary": "Get Care Team",
+        "operationId": "get_care_team_api_v1_athletes__athlete_id__care_team_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CareTeamMemberResponse"
+                  },
+                  "title": "Response Get Care Team Api V1 Athletes  Athlete Id  Care Team Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/athletes/{athlete_id}/care-team/{staff_user_id}": {
+      "put": {
+        "tags": [
+          "Athletes"
+        ],
+        "summary": "Put Care Team Member",
+        "operationId": "put_care_team_member_api_v1_athletes__athlete_id__care_team__staff_user_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          },
+          {
+            "name": "staff_user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Staff User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareAssignmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CareTeamMemberResponse"
+                  },
+                  "title": "Response Put Care Team Member Api V1 Athletes  Athlete Id  Care Team  Staff User Id  Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Athletes"
+        ],
+        "summary": "Delete Care Team Member",
+        "operationId": "delete_care_team_member_api_v1_athletes__athlete_id__care_team__staff_user_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          },
+          {
+            "name": "staff_user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Staff User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CareTeamMemberResponse"
+                  },
+                  "title": "Response Delete Care Team Member Api V1 Athletes  Athlete Id  Care Team  Staff User Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dashboard/dietitian/overview": {
       "get": {
         "tags": [
@@ -3926,6 +4140,66 @@
         ],
         "title": "Body_upload_photo_api_v1_athletes__athlete_id__food_logs_upload_photo_post"
       },
+      "CareAssignmentRequest": {
+        "properties": {
+          "is_primary_dietitian": {
+            "type": "boolean",
+            "title": "Is Primary Dietitian",
+            "default": false
+          },
+          "can_view_nutrition_summary": {
+            "type": "boolean",
+            "title": "Can View Nutrition Summary",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "CareAssignmentRequest"
+      },
+      "CareTeamMemberResponse": {
+        "properties": {
+          "staff_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Staff User Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "is_primary_dietitian": {
+            "type": "boolean",
+            "title": "Is Primary Dietitian"
+          },
+          "can_view_nutrition_summary": {
+            "type": "boolean",
+            "title": "Can View Nutrition Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "staff_user_id",
+          "full_name",
+          "email",
+          "role",
+          "is_active",
+          "is_primary_dietitian",
+          "can_view_nutrition_summary"
+        ],
+        "title": "CareTeamMemberResponse"
+      },
       "ClarificationRequest": {
         "properties": {
           "portion_consumed": {
@@ -6993,6 +7267,35 @@
         ],
         "title": "SportsScoutSessionPayload",
         "description": "Exact Sports Scout v2 Webhook Integration Contract."
+      },
+      "StaffUserResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "full_name",
+          "email",
+          "role"
+        ],
+        "title": "StaffUserResponse"
       },
       "StreakCalendarDay": {
         "properties": {
