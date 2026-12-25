@@ -1,26 +1,49 @@
 """2-Stage Hybrid AI Food Recognition Pipeline.
 
 Stage 1: Visual Decomposition via VLMAdapter (no freehand macro guessing).
-Stage 2: Deterministic lookup & math against PostgreSQL `food_items` (pg_trgm).
+Stage 2: Deterministic lookup & math against PostgreSQL `food_items`.
 
 Guardrail: AI outputs MUST NEVER set `is_clinically_verified = true`.
 """
 
 from __future__ import annotations
 
+import logging
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import record_audit_log
+from app.core.config import settings
+from app.core.consent import AI_CONSENT_VERSIONS, is_adult
+from app.core.database import set_tenant_context
 from app.core.rbac import CurrentUser, get_active_consent, verify_athlete_access
-from app.models import FoodLog
-from app.modules.ai_intelligence.food_matching import find_exact_food, suggest_foods
-from app.modules.ai_intelligence.vlm_adapter import VLMAdapter, get_vlm_adapter
+from app.core.storage import load_meal_photo
+from app.models import AthleteProfile, FoodItem, FoodLog
+from app.modules.ai_intelligence.food_matching import (
+    MAX_SUGGESTIONS,
+    find_exact_food,
+    suggest_foods,
+)
+from app.modules.ai_intelligence.usage_limits import (
+    refund_quota,
+    reserve_quota,
+    single_analysis,
+)
+from app.modules.ai_intelligence.vlm_adapter import (
+    VLMAdapter,
+    VLMDecompositionResult,
+    VLMError,
+    get_vlm_adapter,
+)
 from app.modules.communication.ws_manager import ws_manager
+from app.modules.gamification.engine import get_org_timezone
 from app.modules.nutrition.clarification import (
     _r2,
     apply_clarification_answers,
@@ -29,6 +52,20 @@ from app.modules.nutrition.clarification import (
 from app.modules.nutrition.schemas import ClarificationAnswer
 from app.modules.nutrition.service import format_food_log_response, submit_for_review
 from app.modules.nutrition.state_machine import assert_transition_allowed
+
+logger = logging.getLogger(__name__)
+
+MAX_CATALOG_FOODS = 500
+# Below this the model's catalog choice is only a suggestion for the athlete to confirm.
+MIN_CATALOG_CONFIDENCE = 0.6
+VLM_ERROR_STATUS = {"unavailable": 503, "timeout": 504, "invalid_response": 502}
+TOTAL_COLUMNS = {
+    "total_kcal": "kcal",
+    "total_pro_g": "protein_g",
+    "total_cho_g": "carbs_g",
+    "total_fat_g": "fat_g",
+    "total_sodium_mg": "sodium_mg",
+}
 
 
 def _assert_can_analyze(log: FoodLog) -> None:
@@ -62,133 +99,142 @@ def _assert_can_clarify(log: FoodLog) -> None:
     assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
 
 
-async def run_food_recognition_pipeline(
-    session: AsyncSession,
-    log: FoodLog,
-    *,
-    adapter: VLMAdapter | None = None,
-) -> dict[str, Any]:
-    """Execute 2-Stage Hybrid Pipeline on a FoodLog without verifying it."""
-    # Pre-check state without holding a row lock during external VLM call
-    _assert_can_analyze(log)
+async def _assert_ai_allowed(
+    session: AsyncSession, current_user: CurrentUser, log: FoodLog
+) -> AthleteProfile:
+    """Access, adult-only and consent rules. Checked before sending and again before saving."""
+    athlete = await verify_athlete_access(
+        session, current_user, log.athlete_id, "detailed_food_logs"
+    )
+    if not is_adult(athlete.date_of_birth, await _org_today(session, athlete)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="AI food processing is only available to athletes aged 18 or older",
+        )
+    consent = await get_active_consent(session, athlete.id)
+    if (
+        consent is None
+        or not consent.allow_ai_food_processing
+        or consent.consent_version not in AI_CONSENT_VERSIONS
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active PDPA consent required for AI food processing",
+        )
+    return athlete
 
-    vlm = adapter or get_vlm_adapter()
-    stage1 = await vlm.decompose_meal(
-        meal_slot=log.meal_slot,
-        raw_text=log.raw_athlete_input,
-        photo_url=log.photo_urls[0] if log.photo_urls else None,
+
+async def _org_today(session: AsyncSession, athlete: AthleteProfile) -> date:
+    _name, org_tz = await get_org_timezone(session, athlete.organization_id)
+    return datetime.now(org_tz).date()
+
+
+async def _load_catalog(session: AsyncSession) -> dict[str, FoodItem]:
+    """Foods the model may choose from, under short keys that reveal no database ids."""
+    foods = (
+        await session.execute(
+            select(FoodItem)
+            .where(FoodItem.state != "RAW")
+            .order_by(FoodItem.organization_id.is_(None), FoodItem.name_th, FoodItem.id)
+            .limit(MAX_CATALOG_FOODS)
+        )
+    ).scalars()
+    return {f"F{n}": food for n, food in enumerate(foods, start=1)}
+
+
+async def _audit(
+    session: AsyncSession, current_user: CurrentUser, log: FoodLog, action: str, **state: Any
+) -> None:
+    await record_audit_log(
+        session,
+        organization_id=log.organization_id,
+        actor_user_id=current_user.id,
+        action=action,
+        entity_type="FOOD_LOG",
+        entity_id=log.id,
+        after_state=state,
     )
 
-    matched_items: list[dict[str, Any]] = []
-    unmatched_items: list[dict[str, Any]] = []
-    total_kcal = 0.0
-    total_pro = 0.0
-    total_cho = 0.0
-    total_fat = 0.0
-    total_sodium = 0.0
 
+async def _match_detected_foods(
+    session: AsyncSession, stage1: VLMDecompositionResult, catalog: dict[str, FoodItem]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Stage 2: deterministic macros for known foods; everything else needs the athlete."""
+    matched: list[dict[str, Any]] = []
+    unmatched: list[dict[str, Any]] = []
     for det in stage1.detected_items:
+        grams = float(det.estimated_grams)
+        chosen = catalog.get(det.food_key) if det.food_key else None
         food = await find_exact_food(session, det.label_th)
+        if food is None and det.confidence >= MIN_CATALOG_CONFIDENCE:
+            food = chosen
         if food is None:
+            suggestions = await suggest_foods(session, det.label_th)
+            if chosen is not None:
+                first = {"food_item_id": str(chosen.id), "name_th": chosen.name_th}
+                suggestions = [first, *(s for s in suggestions if s != first)][:MAX_SUGGESTIONS]
             # Never count a guess: the athlete picks a suggestion or searches instead.
-            unmatched_items.append(
+            unmatched.append(
                 {
                     "label_th": det.label_th,
-                    "portion_g": float(det.estimated_grams),
+                    "portion_g": grams,
                     "unit_label": det.household_unit,
                     "confidence": det.confidence,
-                    "suggestions": await suggest_foods(session, det.label_th),
+                    "suggestions": suggestions,
                 }
             )
-        else:
-            factor = float(det.estimated_grams) / 100.0
-            kcal = _r2(float(food.energy_kcal) * factor)
-            pro = _r2(float(food.protein_g) * factor)
-            cho = _r2(float(food.carbs_g) * factor)
-            fat = _r2(float(food.fat_g) * factor)
-            sodium = _r2(float(food.sodium_mg or 0) * factor)
-            matched_items.append(
-                {
-                    "food_item_id": str(food.id),
-                    "name_th": food.name_th,
-                    "source": food.source,
-                    "cooking_method": det.cooking_method,
-                    "portion_g": float(det.estimated_grams),
-                    "unit_label": det.household_unit,
-                    "confidence": det.confidence,
-                    "kcal": kcal,
-                    "protein_g": pro,
-                    "carbs_g": cho,
-                    "fat_g": fat,
-                    "sodium_mg": sodium,
-                }
-            )
-            total_kcal += kcal
-            total_pro += pro
-            total_cho += cho
-            total_fat += fat
-            total_sodium += sodium
+            continue
+        factor = grams / 100.0
+        matched.append(
+            {
+                "food_item_id": str(food.id),
+                "name_th": food.name_th,
+                "source": food.source,
+                "cooking_method": det.cooking_method,
+                "portion_g": grams,
+                "unit_label": det.household_unit,
+                "confidence": det.confidence,
+                "kcal": _r2(float(food.energy_kcal) * factor),
+                "protein_g": _r2(float(food.protein_g) * factor),
+                "carbs_g": _r2(float(food.carbs_g) * factor),
+                "fat_g": _r2(float(food.fat_g) * factor),
+                "sodium_mg": _r2(float(food.sodium_mg or 0) * factor),
+            }
+        )
+    return matched, unmatched
 
-    snapshot = {
+
+async def _save_analysis(
+    session: AsyncSession,
+    log: FoodLog,
+    stage1: VLMDecompositionResult,
+    catalog: dict[str, FoodItem],
+) -> None:
+    """Write the snapshot to a row-locked log without ever marking it verified."""
+    matched, unmatched = await _match_detected_foods(session, stage1, catalog)
+    log.ai_raw_output = {
         "stage1_provider": stage1.provider,
+        "stage1_model": stage1.model,
         "overall_confidence": stage1.overall_confidence,
         "detected_items": [d.model_dump() for d in stage1.detected_items],
-        "matched_items": matched_items,
-        "unmatched_items": unmatched_items,
-        "clarification_questions": [
-            q.model_dump() for q in stage1.clarification_questions
-        ],
+        "matched_items": matched,
+        "unmatched_items": unmatched,
+        "clarification_questions": [q.model_dump() for q in stage1.clarification_questions],
     }
+    log.ai_confidence_score = Decimal(str(_r2(stage1.overall_confidence)))
 
-    # Re-load with row lock and populate_existing to prevent concurrent verify overwrite
-    locked_res = await session.execute(
-        select(FoodLog)
-        .where(FoodLog.id == log.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    locked_log = locked_res.scalar_one_or_none()
-    if locked_log is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
-    _assert_can_analyze(locked_log)
-
-    locked_log.ai_raw_output = snapshot
-    locked_log.ai_confidence_score = Decimal(str(_r2(stage1.overall_confidence)))
-
-    if not locked_log.athlete_confirmed_items:
-        locked_log.athlete_confirmed_items = matched_items
-        locked_log.total_kcal = Decimal(str(_r2(total_kcal)))
-        locked_log.total_pro_g = Decimal(str(_r2(total_pro)))
-        locked_log.total_cho_g = Decimal(str(_r2(total_cho)))
-        locked_log.total_fat_g = Decimal(str(_r2(total_fat)))
-        locked_log.total_sodium_mg = Decimal(str(_r2(total_sodium)))
+    if not log.athlete_confirmed_items:
+        log.athlete_confirmed_items = matched
+        for column, key in TOTAL_COLUMNS.items():
+            setattr(log, column, Decimal(str(_r2(sum(item[key] for item in matched)))))
 
     # Advance strictly through state machine: SUBMITTED -> AI_PROCESSED (-> NEEDS_CLARIFICATION)
-    assert_transition_allowed(locked_log.workflow_status, "AI_PROCESSED")
-    needs_clarification = (
-        stage1.overall_confidence < 0.80
-        or len(stage1.clarification_questions) > 0
-        or len(unmatched_items) > 0
-    )
-    if needs_clarification:
-        assert_transition_allowed("AI_PROCESSED", "NEEDS_CLARIFICATION")
-        locked_log.workflow_status = "NEEDS_CLARIFICATION"
-    else:
-        locked_log.workflow_status = "AI_PROCESSED"
+    assert_transition_allowed(log.workflow_status, "AI_PROCESSED")
+    log.workflow_status = "AI_PROCESSED"
+    if stage1.overall_confidence < 0.80 or stage1.clarification_questions or unmatched:
+        assert_transition_allowed(log.workflow_status, "NEEDS_CLARIFICATION")
+        log.workflow_status = "NEEDS_CLARIFICATION"
     await session.flush()
-
-    await ws_manager.publish_event(
-        session,
-        locked_log.organization_id,
-        "food_log.ai_processed",
-        {
-            "food_log_id": str(locked_log.id),
-            "athlete_id": str(locked_log.athlete_id),
-            "workflow_status": locked_log.workflow_status,
-            "overall_confidence": stage1.overall_confidence,
-        },
-    )
-    return snapshot
 
 
 async def analyze_food_log(
@@ -198,21 +244,133 @@ async def analyze_food_log(
     *,
     adapter: VLMAdapter | None = None,
 ):
+    """Run the 2-stage pipeline.
+
+    Uses separate short transactions so no database connection is held while waiting for
+    storage or the AI provider. Each one re-applies the transaction-local RLS context.
+    """
+
+    async def begin() -> None:
+        await set_tenant_context(
+            session, current_user.organization_id, current_user.id, current_user.role
+        )
+
     log = await session.get(FoodLog, log_id)
     if log is None or log.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
-    athlete = await verify_athlete_access(
-        session, current_user, log.athlete_id, "detailed_food_logs"
-    )
-    consent = await get_active_consent(session, athlete.id)
-    if consent is None or not consent.allow_ai_food_processing:
+    if not settings.ai_photo_enabled:
+        await verify_athlete_access(session, current_user, log.athlete_id, "detailed_food_logs")
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Active PDPA consent required for AI food processing",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI analysis is turned off. Please choose foods manually.",
         )
+    athlete = await _assert_ai_allowed(session, current_user, log)
     _assert_can_analyze(log)
-    await run_food_recognition_pipeline(session, log, adapter=adapter)
-    return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)
+    if not log.photo_urls and not (log.raw_athlete_input or "").strip():
+        raise HTTPException(status_code=422, detail="Add a photo or a note before AI analysis")
+    today = await _org_today(session, athlete)
+    catalog = await _load_catalog(session)
+    await session.commit()
+
+    vlm = adapter or get_vlm_adapter()
+    async with single_analysis(log.id):
+        photo = await run_in_threadpool(
+            load_meal_photo,
+            log.photo_urls,
+            organization_id=log.organization_id,
+            athlete_id=log.athlete_id,
+        )
+        await reserve_quota(log.organization_id, log.athlete_id, today)
+
+        # Committed before sending, so every disclosure leaves a trace even after a crash.
+        await begin()
+        await _audit(
+            session,
+            current_user,
+            log,
+            "AI_FOOD_ANALYSIS_SENT",
+            provider=vlm.provider,
+            model=vlm.model,
+            photo=photo is not None,
+            note=bool((log.raw_athlete_input or "").strip()),
+        )
+        await session.commit()
+
+        try:
+            stage1 = await vlm.decompose_meal(
+                meal_slot=log.meal_slot,
+                raw_text=log.raw_athlete_input,
+                photo_jpeg=photo,
+                catalog={key: food.name_th for key, food in catalog.items()},
+            )
+        except VLMError as exc:
+            logger.warning("AI food analysis failed: %s (%s)", exc.reason, exc.detail)
+            if exc.reason == "unavailable":
+                await refund_quota(log.organization_id, log.athlete_id, today)
+            await begin()
+            await _audit(
+                session, current_user, log, "AI_FOOD_ANALYSIS_FAILED", reason=exc.reason
+            )
+            await session.commit()
+            raise HTTPException(
+                status_code=VLM_ERROR_STATUS[exc.reason],
+                detail="AI could not analyze this meal. Please choose foods manually.",
+            ) from exc
+
+        await begin()
+        no_food = not stage1.is_food or not stage1.detected_items
+        await _audit(
+            session,
+            current_user,
+            log,
+            "AI_FOOD_ANALYSIS_RECEIVED",
+            provider=stage1.provider,
+            model=stage1.model,
+            input_tokens=stage1.input_tokens,
+            output_tokens=stage1.output_tokens,
+            food_found=not no_food,
+        )
+        await session.commit()
+        if no_food:
+            raise HTTPException(
+                status_code=422,
+                detail="No food was found. Try another photo or choose foods manually.",
+            )
+
+        await begin()
+        # Re-load with row lock and populate_existing to prevent concurrent verify overwrite
+        locked_log = (
+            await session.execute(
+                select(FoodLog)
+                .where(FoodLog.id == log.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if locked_log is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Food log not found")
+        _assert_can_analyze(locked_log)
+        # Consent may have been withdrawn while waiting: then nothing is stored.
+        athlete = await _assert_ai_allowed(session, current_user, locked_log)
+        await _save_analysis(session, locked_log, stage1, catalog)
+
+        await ws_manager.publish_event(
+            session,
+            locked_log.organization_id,
+            "food_log.ai_processed",
+            {
+                "food_log_id": str(locked_log.id),
+                "athlete_id": str(locked_log.athlete_id),
+                "workflow_status": locked_log.workflow_status,
+                "overall_confidence": stage1.overall_confidence,
+            },
+        )
+        response = format_food_log_response(
+            locked_log, viewer_role=current_user.role, athlete=athlete
+        )
+        # Commit while the lock is held, so a retry cannot slip in before the row is visible.
+        await session.commit()
+        return response
 
 
 async def apply_clarification_to_log(

@@ -28,6 +28,7 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+from app.core.consent import CURRENT_CONSENT_VERSION  # noqa: E402
 from app.core.database import AsyncSessionLocal, engine  # noqa: E402
 from app.models import (  # noqa: E402
     AthleteAnthropometry,
@@ -323,7 +324,7 @@ async def seed() -> None:
                 {
                     "organization_id": org_a_id,
                     "athlete_id": ath_id,
-                    "consent_version": "PDPA-v1.0",
+                    "consent_version": CURRENT_CONSENT_VERSION,
                     "share_nutrition_summary_with_coach": code == "ATH-2026-001",
                     "allow_ai_food_processing": True,
                 },

@@ -119,7 +119,18 @@ def sign_meal_photos(
     stored: list | None, *, organization_id: uuid.UUID, athlete_id: uuid.UUID
 ) -> list[str]:
     """Issue fresh short-lived URLs; anything that is not this athlete's photo is dropped."""
-    urls: list[str] = []
+    return [
+        _sign(key)
+        for key in _own_photo_keys(
+            stored, organization_id=organization_id, athlete_id=athlete_id
+        )
+    ]
+
+
+def _own_photo_keys(
+    stored: list | None, *, organization_id: uuid.UUID, athlete_id: uuid.UUID
+) -> list[str]:
+    keys: list[str] = []
     for value in stored or []:
         if not isinstance(value, str):
             continue
@@ -127,8 +138,8 @@ def sign_meal_photos(
         if key and is_meal_photo_key(
             key, organization_id=organization_id, athlete_id=athlete_id
         ):
-            urls.append(_sign(key))
-    return urls
+            keys.append(key)
+    return keys
 
 
 def _sign(key: str) -> str:
@@ -136,6 +147,37 @@ def _sign(key: str) -> str:
         "get_object",
         Params={"Bucket": settings.minio_bucket, "Key": key},
         ExpiresIn=PHOTO_URL_TTL_SECONDS,
+    )
+
+
+def load_meal_photo(
+    stored: list | None, *, organization_id: uuid.UUID, athlete_id: uuid.UUID
+) -> bytes | None:
+    """Return the first photo as metadata-free JPEG. Blocking: call from a threadpool."""
+    if not stored:
+        return None
+    keys = _own_photo_keys(stored, organization_id=organization_id, athlete_id=athlete_id)
+    if not keys:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
+    try:
+        obj = _get_s3_client().get_object(Bucket=settings.minio_bucket, Key=keys[0])
+        data = obj["Body"].read()
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found"
+            ) from exc
+        raise _storage_unavailable() from exc
+    except BotoCoreError as exc:
+        raise _storage_unavailable() from exc
+    # Photos stored before sanitizing was introduced may still carry GPS data.
+    return sanitize_image(data)
+
+
+def _storage_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Photo storage is unavailable. Please try again.",
     )
 
 
@@ -158,8 +200,5 @@ def upload_meal_photo(
             ContentType="image/jpeg",
         )
     except (BotoCoreError, ClientError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Photo storage is unavailable. Please try again.",
-        ) from exc
+        raise _storage_unavailable() from exc
     return {"object_key": object_key, "url": _sign(object_key)}

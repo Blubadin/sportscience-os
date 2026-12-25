@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.consent import CURRENT_CONSENT_VERSION
+
 UserRole = Literal[
     "ORG_ADMIN",
     "SPORTS_DIETITIAN",
@@ -64,9 +66,9 @@ class TeamSummary(BaseModel):
 
 
 class ConsentCreateRequest(BaseModel):
-    consent_version: str = Field(default="PDPA-v1.0", min_length=1, max_length=64)
+    consent_version: str = Field(default=CURRENT_CONSENT_VERSION, min_length=1, max_length=64)
     share_nutrition_summary_with_coach: bool = False
-    allow_ai_food_processing: bool = True
+    allow_ai_food_processing: bool = False
     reason: str | None = None
 
 

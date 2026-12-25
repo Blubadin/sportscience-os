@@ -46,7 +46,13 @@ async def _create(client: AsyncClient, hdr: dict[str, str], **extra) -> dict:
     res = await client.post(
         LOGS_URL,
         headers=hdr,
-        json={"meal_slot": "LUNCH", "input_method": "PHOTO", "items": [], **extra},
+        json={
+            "meal_slot": "LUNCH",
+            "input_method": "PHOTO",
+            "raw_athlete_input": "มื้อทดสอบ",
+            "items": [],
+            **extra,
+        },
     )
     assert res.status_code == 201, res.text
     return res.json()

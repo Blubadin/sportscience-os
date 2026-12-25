@@ -1,3 +1,4 @@
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -13,6 +14,14 @@ async def dispose_global_engines():
     yield
     await engine.dispose()
     await app_engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def ai_enabled_for_tests(monkeypatch):
+    """AI ships switched off, and one test run makes more calls than a daily quota."""
+    monkeypatch.setattr(settings, "ai_photo_enabled", True)
+    monkeypatch.setattr(settings, "ai_daily_limit_per_athlete", 100_000)
+    monkeypatch.setattr(settings, "ai_daily_limit_per_org", 100_000)
 
 
 @pytest_asyncio.fixture

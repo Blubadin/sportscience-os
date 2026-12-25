@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -5,6 +6,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.consent import is_adult
 from app.core.rbac import (
     CurrentUser,
     compute_allowed_tabs,
@@ -32,6 +34,7 @@ from app.modules.athletes.schemas import (
     DisplayModeUpdateRequest,
     NutritionSummaryResponse,
 )
+from app.modules.gamification.engine import get_org_timezone
 
 
 def _display_name(athlete: AthleteProfile, user_map: dict[UUID, User]) -> str:
@@ -158,6 +161,10 @@ async def create_athlete(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Team not found",
             )
+
+    _tz_name, org_tz = await get_org_timezone(session, current_user.organization_id)
+    if not is_adult(payload.date_of_birth, datetime.now(org_tz).date()):
+        raise HTTPException(status_code=422, detail="Athletes must be at least 18 years old")
 
     primary_dietitian_id = (
         current_user.id if current_user.role == "SPORTS_DIETITIAN" else None
