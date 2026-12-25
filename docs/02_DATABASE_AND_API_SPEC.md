@@ -376,7 +376,7 @@ CREATE TABLE audit_logs (
 - **Gamification:** `GET /athletes/{id}/streak`, `PATCH /athletes/{id}/streak/settings`, `POST /athletes/{id}/streak/nudge`, `POST /internal/gamification/run-rollover`
 - **AI & Dashboard:** `GET /dashboard/dietitian/overview`, `POST /ai/athletes/{id}/weekly-summary`
 - **Sports Science:** `GET/POST /athletes/{id}/training-sessions`, `GET/POST /athletes/{id}/performance-tests`, `GET/POST /athletes/{id}/recovery-logs`
-- **Real-time WebSocket:** `WS /api/v1/ws/organizations/{org_id}/events` (events: `food_log.ai_processed`, `food_log.status_changed`, `food_log.review_ready`, `message.created`, `plan.published`, `streak.updated`)
+- **Real-time WebSocket:** `WS /api/v1/ws/organizations/{org_id}/events` (events: `food_log.ai_processed`, `food_log.status_changed`, `food_log.review_ready`, `message.created`, `plan.published`, `streak.updated`). Each event is delivered only to connected users who pass `verify_athlete_access` for that athlete and the event's scope (`EVENT_SCOPES` in `ws_manager.py`), checked per event; Sports Scout alerts go only to the primary dietitian.
 
 ## 3. Sports Scout v2 Webhook Integration Contract
 

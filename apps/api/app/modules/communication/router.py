@@ -50,6 +50,7 @@ async def organization_events_ws(
     try:
         payload = decode_token(token, expected_type="access")
         token_org_id = UUID(payload["org_id"])
+        user_id = UUID(payload["sub"])
     except (ValueError, KeyError):
         await websocket.close(code=4401, reason="Invalid token")
         return
@@ -59,7 +60,7 @@ async def organization_events_ws(
         return
 
     org_key = str(org_id)
-    await ws_manager.connect(org_key, websocket)
+    await ws_manager.connect(org_key, websocket, user_id)
     try:
         await ws_manager.run_ping_loop(websocket)
     except WebSocketDisconnect:

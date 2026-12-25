@@ -258,6 +258,7 @@ async def create_nutrition_plan(
 
     if athlete and plan.status == "ACTIVE":
         await ws_manager.publish_event(
+            session,
             current_user.organization_id,
             "plan.published",
             {"plan_id": str(plan.id), "athlete_id": str(athlete.id), "version": 1},

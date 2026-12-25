@@ -229,6 +229,7 @@ async def run_food_recognition_pipeline(
     await session.flush()
 
     await ws_manager.publish_event(
+        session,
         locked_log.organization_id,
         "food_log.ai_processed",
         {
