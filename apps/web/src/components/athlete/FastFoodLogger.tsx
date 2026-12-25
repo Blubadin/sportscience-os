@@ -50,6 +50,8 @@ const MEAL_SLOTS = [
   { value: "PRE_SLEEP", label: "ก่อนนอน" },
 ];
 
+const MAX_PHOTOS = 5;
+
 type Mode = "PHOTO" | "TEXT" | "VOICE" | "DB_SEARCH";
 
 export function FastFoodLogger({
@@ -66,7 +68,7 @@ export function FastFoodLogger({
   const [rawText, setRawText] = useState("");
   const [results, setResults] = useState<FoodItemOption[]>([]);
   const [selected, setSelected] = useState<SelectedItem[]>([]);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [photoKeys, setPhotoKeys] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [listening, setListening] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -133,7 +135,7 @@ export function FastFoodLogger({
         `/api/v1/athletes/${athleteId}/food-logs/upload-photo`,
         { method: "POST", body: form }
       );
-      setPhotoUrls((prev) => [...prev, res.url]);
+      setPhotoKeys((prev) => [...prev, res.object_key]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "อัปโหลดรูปภาพไม่สำเร็จ");
     } finally {
@@ -195,7 +197,7 @@ export function FastFoodLogger({
             meal_slot: mealSlot,
             input_method: mode,
             raw_athlete_input: rawText || query || null,
-            photo_urls: photoUrls,
+            photo_keys: photoKeys,
             items: itemsPayload,
           }),
         }
@@ -206,13 +208,12 @@ export function FastFoodLogger({
         method: "PATCH",
         body: JSON.stringify({
           athlete_confirmed_items: itemsPayload,
-          clarification_qa: {},
         }),
       });
 
       setSelected([]);
       setRawText("");
-      setPhotoUrls([]);
+      setPhotoKeys([]);
       setStep("INPUT");
       onSaved();
       onClose();
@@ -313,14 +314,15 @@ export function FastFoodLogger({
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
+                      disabled={uploading || photoKeys.length >= MAX_PHOTOS}
                       capture="environment"
                       className="hidden"
                       onChange={(e) => void handlePhotoUpload(e.target.files?.[0])}
                     />
                   </label>
-                  {photoUrls.length > 0 && (
+                  {photoKeys.length > 0 && (
                     <p className="text-xs text-teal-primary">
-                      แนบรูปแล้ว {photoUrls.length} รูป
+                      แนบรูปแล้ว {photoKeys.length} รูป
                     </p>
                   )}
                 </div>
@@ -477,7 +479,7 @@ export function FastFoodLogger({
           {step === "INPUT" ? (
             <button
               type="button"
-              disabled={selected.length === 0 && !rawText && photoUrls.length === 0}
+              disabled={selected.length === 0 && !rawText && photoKeys.length === 0}
               onClick={() => setStep("CONFIRM")}
               className="w-full py-2.5 rounded-xl bg-teal-primary text-white text-sm font-medium disabled:opacity-50"
             >

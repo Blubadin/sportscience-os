@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 
 from httpx import AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.models import AuditLog, FoodLog, Message
 
@@ -67,13 +67,18 @@ async def test_full_food_log_workflow_and_immutability(
                         "servings_count": 1,
                     }
                 ],
-                "ai_raw_output": ai_snapshot,
-                "ai_confidence_score": 0.82,
             },
         )
         assert create_res.status_code == 201, create_res.text
         created = create_res.json()
         log_id = uuid.UUID(created["id"])
+        # The AI snapshot is written by the server, never accepted from the client
+        await owner_session.execute(
+            update(FoodLog)
+            .where(FoodLog.id == log_id)
+            .values(ai_raw_output=ai_snapshot, ai_confidence_score=Decimal("0.82"))
+        )
+        await owner_session.commit()
         assert created["workflow_status"] == "SUBMITTED"
         assert created["is_clinically_verified"] is False
         # Deterministic math: 168 kcal/100g * 3.2 = 537.60
@@ -99,7 +104,6 @@ async def test_full_food_log_workflow_and_immutability(
                         "servings_count": 1,
                     }
                 ],
-                "clarification_qa": {"oil_usage": "NORMAL"},
             },
         )
         assert confirm_res.status_code == 200

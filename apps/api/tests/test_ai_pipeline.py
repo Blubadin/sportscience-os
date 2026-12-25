@@ -11,6 +11,14 @@ DEMO_PASS = "DemoPass!2026"
 SEED_NS = uuid.UUID("a4b8f19c-2e57-4c11-9d2a-000000000001")
 ATH_001_ID = uuid.uuid5(SEED_NS, "ath-001")
 
+# Options offered by MockVLMAdapter: +10 g fat, and half a plate.
+HALF_PLATE_AND_OILY = {
+    "answers": [
+        {"question_id": "oil_usage", "option_index": 2},
+        {"question_id": "portion_consumed", "option_index": 2},
+    ]
+}
+
 
 async def _login(client: AsyncClient, email: str) -> dict:
     res = await client.post(
@@ -87,10 +95,7 @@ async def test_two_stage_ai_pipeline_and_weekly_summary_guardrails(
         clarify_res = await api_client.post(
             f"/api/v1/ai/food-logs/{log_id}/clarify",
             headers=_hdr(athlete["access_token"]),
-            json={
-                "portion_consumed": 0.5,
-                "oil_usage_fat_delta_g": 10.0,
-            },
+            json=HALF_PLATE_AND_OILY,
         )
         assert clarify_res.status_code == 200, clarify_res.text
         clarified = clarify_res.json()
@@ -109,9 +114,7 @@ async def test_two_stage_ai_pipeline_and_weekly_summary_guardrails(
         assert summary["has_unverified_entries"] is True
         assert str(log_id) in summary["bullets"][0]["citations"]
     finally:
-        if log_id is not None:
-            await owner_session.execute(delete(FoodLog).where(FoodLog.id == log_id))
-            await owner_session.commit()
+        await _cleanup_ai_test_log(owner_session, log_id)
 
 
 async def _snapshot_log(owner_session, log_id: uuid.UUID) -> dict:
@@ -167,7 +170,7 @@ async def test_b_ai_cannot_overwrite_verified_or_acknowledged_or_reanalyze(
         bad_clarify = await api_client.post(
             f"/api/v1/ai/food-logs/{log_id}/clarify",
             headers=_hdr(athlete["access_token"]),
-            json={"portion_consumed": 0.5, "oil_usage_fat_delta_g": 0.0},
+            json=HALF_PLATE_AND_OILY,
         )
         assert bad_clarify.status_code == 409, bad_clarify.text
         assert (await _snapshot_log(owner_session, log_id))["workflow_status"] == "SUBMITTED"
@@ -191,7 +194,7 @@ async def test_b_ai_cannot_overwrite_verified_or_acknowledged_or_reanalyze(
         clarify_res = await api_client.post(
             f"/api/v1/ai/food-logs/{log_id}/clarify",
             headers=_hdr(athlete["access_token"]),
-            json={"portion_consumed": 0.5, "oil_usage_fat_delta_g": 10.0},
+            json=HALF_PLATE_AND_OILY,
         )
         assert clarify_res.status_code == 200, clarify_res.text
 
@@ -220,7 +223,7 @@ async def test_b_ai_cannot_overwrite_verified_or_acknowledged_or_reanalyze(
             await api_client.post(
                 f"/api/v1/ai/food-logs/{log_id}/clarify",
                 headers=_hdr(athlete["access_token"]),
-                json={"portion_consumed": 1.0, "oil_usage_fat_delta_g": 20.0},
+                json=HALF_PLATE_AND_OILY,
             )
         ).status_code == 409
         assert (
@@ -244,7 +247,7 @@ async def test_b_ai_cannot_overwrite_verified_or_acknowledged_or_reanalyze(
             await api_client.post(
                 f"/api/v1/ai/food-logs/{log_id}/clarify",
                 headers=_hdr(athlete["access_token"]),
-                json={"portion_consumed": 1.5, "oil_usage_fat_delta_g": 0.0},
+                json=HALF_PLATE_AND_OILY,
             )
         ).status_code == 409
         assert (

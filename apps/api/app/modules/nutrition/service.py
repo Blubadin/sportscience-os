@@ -9,9 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.rbac import CurrentUser, verify_athlete_access
+from app.core.storage import is_meal_photo_key, sign_meal_photos
 from app.models import AthleteProfile, FoodItem, FoodLog, HydrationLog, Message, Notification, User
 from app.modules.communication.ws_manager import ws_manager
 from app.modules.gamification.engine import record_activity
+from app.modules.nutrition.clarification import (
+    apply_clarification_answers,
+    resolve_clarification_answers,
+)
 from app.modules.nutrition.schemas import (
     CustomFoodCreateRequest,
     FoodLogConfirmRequest,
@@ -195,7 +200,35 @@ def _mask_ai_raw_output(
     matched = masked_output.get("matched_items")
     if isinstance(matched, list):
         masked_output["matched_items"] = _mask_items(matched, mode)
+    questions = masked_output.get("clarification_questions")
+    if mode == "ADHERENCE_ONLY" and isinstance(questions, list):
+        masked_output["clarification_questions"] = [
+            {
+                **q,
+                "options": [
+                    {k: v for k, v in opt.items() if k != "fat_delta_g"}
+                    for opt in q.get("options", [])
+                ],
+            }
+            for q in questions
+        ]
     return masked_output
+
+
+def _mask_clarification_qa(qa: dict[str, Any] | None, mode: str) -> dict[str, Any] | None:
+    if not isinstance(qa, dict) or mode != "ADHERENCE_ONLY":
+        return qa
+    return {k: v for k, v in qa.items() if k != "oil_usage_fat_delta_g"}
+
+
+def _totals_incomplete(log: FoodLog) -> bool:
+    """AI saw foods missing from the database and the athlete has not replaced them all."""
+    if log.is_clinically_verified or not isinstance(log.ai_raw_output, dict):
+        return False
+    unmatched = log.ai_raw_output.get("unmatched_items") or []
+    matched = log.ai_raw_output.get("matched_items") or []
+    current = log.athlete_confirmed_items or []
+    return bool(unmatched) and len(current) < len(matched) + len(unmatched)
 
 
 def format_food_log_response(
@@ -218,7 +251,9 @@ def format_food_log_response(
         logged_at=log.logged_at,
         meal_slot=log.meal_slot,
         input_method=log.input_method,
-        photo_urls=list(log.photo_urls or []),
+        photo_urls=sign_meal_photos(
+            log.photo_urls, organization_id=log.organization_id, athlete_id=log.athlete_id
+        ),
         raw_athlete_input=log.raw_athlete_input,
         workflow_status=log.workflow_status,
         ai_raw_output=(
@@ -227,7 +262,11 @@ def format_food_log_response(
             else log.ai_raw_output
         ),
         ai_confidence_score=log.ai_confidence_score,
-        clarification_qa=log.clarification_qa,
+        clarification_qa=(
+            _mask_clarification_qa(log.clarification_qa, mode)
+            if apply_blind
+            else log.clarification_qa
+        ),
         athlete_confirmed_items=(
             _mask_items(log.athlete_confirmed_items, mode)
             if apply_blind
@@ -237,6 +276,7 @@ def format_food_log_response(
             _mask_items(log.verified_items, mode) if apply_blind else log.verified_items
         ),
         is_clinically_verified=log.is_clinically_verified,
+        totals_incomplete=_totals_incomplete(log),
         total_kcal=None if apply_blind else log.total_kcal,
         total_pro_g=(
             None if (apply_blind and mode == "ADHERENCE_ONLY") else log.total_pro_g
@@ -267,6 +307,16 @@ async def create_food_log(
     athlete = await verify_athlete_access(
         session, current_user, athlete_id, "detailed_food_logs"
     )
+    if any(
+        not is_meal_photo_key(
+            key, organization_id=athlete.organization_id, athlete_id=athlete.id
+        )
+        for key in payload.photo_keys
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="photo_keys must come from this athlete's upload-photo response",
+        )
     snapshot, totals = await compute_deterministic_totals(session, payload.items)
 
     log = FoodLog(
@@ -276,11 +326,9 @@ async def create_food_log(
         logged_at=datetime.now(timezone.utc),
         meal_slot=payload.meal_slot.upper(),
         input_method=payload.input_method,
-        photo_urls=payload.photo_urls,
+        photo_urls=payload.photo_keys,
         raw_athlete_input=payload.raw_athlete_input,
         workflow_status="SUBMITTED",
-        ai_raw_output=payload.ai_raw_output,
-        ai_confidence_score=payload.ai_confidence_score,
         athlete_confirmed_items=snapshot if snapshot else None,
         is_clinically_verified=False,  # Guardrail: never verified on submission
         **totals,
@@ -334,6 +382,30 @@ async def get_food_log(
     return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)
 
 
+async def submit_for_review(
+    session: AsyncSession, athlete: AthleteProfile, log: FoodLog
+) -> None:
+    """Hand a log to the dietitian: shared by manual confirm and AI clarification."""
+    assert_transition_allowed(log.workflow_status, "DIETITIAN_REVIEW")
+    log.workflow_status = "DIETITIAN_REVIEW"
+    await session.flush()
+
+    await record_activity(
+        session,
+        athlete.id,
+        "MEAL_LOGGED",
+        ref_entity_id=log.id,
+        meal_slot=log.meal_slot,
+    )
+
+    await ws_manager.publish_event(
+        session,
+        athlete.organization_id,
+        "food_log.review_ready",
+        {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},
+    )
+
+
 async def confirm_food_log(
     session: AsyncSession,
     current_user: CurrentUser,
@@ -361,26 +433,18 @@ async def confirm_food_log(
         log.athlete_confirmed_items = snapshot
         for k, v in totals.items():
             setattr(log, k, v)
-    if payload.clarification_qa is not None:
-        log.clarification_qa = payload.clarification_qa
+    if payload.clarification_answers:
+        log.clarification_qa = resolve_clarification_answers(
+            log.ai_raw_output, payload.clarification_answers
+        )
+        adjusted, totals = apply_clarification_answers(
+            log.athlete_confirmed_items or [], log.clarification_qa
+        )
+        log.athlete_confirmed_items = adjusted
+        for k, v in totals.items():
+            setattr(log, k, v)
 
-    log.workflow_status = "DIETITIAN_REVIEW"
-    await session.flush()
-
-    await record_activity(
-        session,
-        athlete.id,
-        "MEAL_LOGGED",
-        ref_entity_id=log.id,
-        meal_slot=log.meal_slot,
-    )
-
-    await ws_manager.publish_event(
-        session,
-        athlete.organization_id,
-        "food_log.review_ready",
-        {"food_log_id": str(log.id), "athlete_id": str(athlete.id), "status": log.workflow_status},
-    )
+    await submit_for_review(session, athlete, log)
     return format_food_log_response(log, viewer_role=current_user.role, athlete=athlete)
 
 

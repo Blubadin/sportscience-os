@@ -24,8 +24,8 @@ class DetectedFoodItem(BaseModel):
 
 class ClarificationOption(BaseModel):
     label: str
-    fat_delta_g: float = 0.0
-    multiplier: float = 1.0
+    fat_delta_g: float = Field(default=0.0, ge=-25.0, le=40.0)
+    multiplier: float = Field(default=1.0, ge=0.1, le=2.0)
 
 
 class ClarificationQuestion(BaseModel):

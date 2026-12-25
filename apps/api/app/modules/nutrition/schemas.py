@@ -60,20 +60,38 @@ class FoodLogItemInput(BaseModel):
     servings_count: float | None = None
 
 
+class ClarificationAnswer(BaseModel):
+    """Which option the athlete tapped; its numeric effect is read from the AI output."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: str = Field(..., min_length=1, max_length=100)
+    option_index: int = Field(..., ge=0, le=3)
+
+
 class FoodLogCreateRequest(BaseModel):
+    # AI fields and raw photo URLs are server-owned: reject them instead of ignoring them.
+    model_config = ConfigDict(extra="forbid")
+
     log_date: date | None = None
     meal_slot: str = Field(..., min_length=2, max_length=32)
     input_method: InputMethod = "DB_SEARCH"
     raw_athlete_input: str | None = None
-    photo_urls: list[str] = Field(default_factory=list)
+    photo_keys: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="`object_key` values returned by the upload-photo endpoint",
+    )
     items: list[FoodLogItemInput] = Field(default_factory=list)
-    ai_raw_output: dict | None = None
-    ai_confidence_score: Decimal | None = None
 
 
 class FoodLogConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     athlete_confirmed_items: list[FoodLogItemInput] = Field(default_factory=list)
-    clarification_qa: dict | None = None
+    clarification_answers: list[ClarificationAnswer] = Field(
+        default_factory=list, max_length=2
+    )
 
 
 class FoodLogVerifyRequest(BaseModel):
@@ -104,6 +122,10 @@ class FoodLogResponse(BaseModel):
     athlete_confirmed_items: list | None = None
     verified_items: list | None = None
     is_clinically_verified: bool
+    totals_incomplete: bool = Field(
+        default=False,
+        description="True when AI saw foods that are not in the database and not yet replaced",
+    )
     total_kcal: Decimal | None = None
     total_pro_g: Decimal | None = None
     total_cho_g: Decimal | None = None

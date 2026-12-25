@@ -5,8 +5,11 @@ import { Sparkles } from "lucide-react";
 
 interface ClarificationOption {
   label: string;
-  fat_delta_g?: number;
-  multiplier?: number;
+}
+
+export interface ClarificationAnswer {
+  question_id: string;
+  option_index: number;
 }
 
 export interface ClarificationQuestion {
@@ -17,37 +20,25 @@ export interface ClarificationQuestion {
 
 interface ClarificationStepProps {
   questions: ClarificationQuestion[];
-  onComplete: (answers: {
-    portion_consumed: number;
-    oil_usage_fat_delta_g: number;
-    raw: Record<string, string>;
-  }) => void;
+  /** Sends which option was tapped; the API works out its nutritional effect. */
+  onComplete: (answers: ClarificationAnswer[]) => void;
 }
 
 export function ClarificationStep({
   questions,
   onComplete,
 }: ClarificationStepProps) {
-  const [selected, setSelected] = useState<Record<string, ClarificationOption>>({});
+  const [selected, setSelected] = useState<Record<string, number>>({});
 
   if (questions.length === 0) return null;
 
   const handleConfirm = () => {
-    const raw: Record<string, string> = {};
-    let portion = 1.0;
-    let fatDelta = 0.0;
-    for (const q of questions.slice(0, 2)) {
-      const opt = selected[q.id];
-      if (!opt) continue;
-      raw[q.id] = opt.label;
-      if (opt.multiplier !== undefined) portion = opt.multiplier;
-      if (opt.fat_delta_g !== undefined) fatDelta = opt.fat_delta_g;
-    }
-    onComplete({
-      portion_consumed: portion,
-      oil_usage_fat_delta_g: fatDelta,
-      raw,
-    });
+    onComplete(
+      questions
+        .slice(0, 2)
+        .filter((q) => selected[q.id] !== undefined)
+        .map((q) => ({ question_id: q.id, option_index: selected[q.id] }))
+    );
   };
 
   return (
@@ -60,14 +51,14 @@ export function ClarificationStep({
         <div key={q.id} className="space-y-1.5">
           <p className="text-xs font-medium text-ink-primary">{q.question_th}</p>
           <div className="flex flex-wrap gap-1.5">
-            {q.options.map((opt) => {
-              const active = selected[q.id]?.label === opt.label;
+            {q.options.map((opt, optionIndex) => {
+              const active = selected[q.id] === optionIndex;
               return (
                 <button
                   key={opt.label}
                   type="button"
                   onClick={() =>
-                    setSelected((prev) => ({ ...prev, [q.id]: opt }))
+                    setSelected((prev) => ({ ...prev, [q.id]: optionIndex }))
                   }
                   className={`text-[11px] px-2.5 py-1.5 rounded-lg border transition-colors ${
                     active
