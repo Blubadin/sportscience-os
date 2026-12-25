@@ -16,8 +16,6 @@ from app.core.config import settings
 from app.models import AthleteProfile, AuditLog, FoodLog, Message, StreakEvent
 from app.modules.ai_intelligence import food_recognition
 from app.modules.ai_intelligence.vlm_adapter import (
-    ClarificationOption,
-    ClarificationQuestion,
     DetectedFoodItem,
     VLMAdapter,
     VLMDecompositionResult,
@@ -101,38 +99,24 @@ def s3(monkeypatch) -> FakeS3:
     return fake
 
 
-def _stub_vlm(monkeypatch, *labels: str, questions=()) -> None:
+def _stub_vlm(monkeypatch, *labels: str, cooking_method="STEAMED") -> None:
     class Stub(VLMAdapter):
         async def decompose_meal(self, **_):
             return VLMDecompositionResult(
                 detected_items=[
-                    DetectedFoodItem(label_th=x, estimated_grams=100, confidence=0.95)
+                    DetectedFoodItem(
+                        label_th=x,
+                        estimated_grams=100,
+                        confidence=0.95,
+                        cooking_method=cooking_method,
+                    )
                     for x in labels
                 ],
-                clarification_questions=list(questions),
                 overall_confidence=0.95,
                 provider="stub",
             )
 
     monkeypatch.setattr(food_recognition, "get_vlm_adapter", lambda: Stub())
-
-
-OIL = ClarificationQuestion(
-    id="q-oil",
-    question_th="มันแค่ไหน?",
-    options=[
-        ClarificationOption(label="ปกติ"),
-        ClarificationOption(label="มันมาก", fat_delta_g=10),
-    ],
-)
-PORTION = ClarificationQuestion(
-    id="q-portion",
-    question_th="ทานหมดไหม?",
-    options=[
-        ClarificationOption(label="หมด"),
-        ClarificationOption(label="ครึ่งจาน", multiplier=0.5),
-    ],
-)
 
 
 def _jpeg_with_gps(size=(3000, 2000), orientation: int | None = None) -> bytes:
@@ -331,7 +315,7 @@ async def test_unknown_food_is_reported_not_dropped(
 
 
 async def _analyzed(api_client, hdr, monkeypatch, created_logs) -> str:
-    _stub_vlm(monkeypatch, "ข้าวสวย", questions=(OIL, PORTION))
+    _stub_vlm(monkeypatch, "ข้าวสวย", cooking_method="STIR_FRIED")
     log = await _create(api_client, hdr)
     created_logs.append(log["id"])
     res = await api_client.post(f"/api/v1/ai/food-logs/{log['id']}/analyze", headers=hdr)
@@ -340,8 +324,8 @@ async def _analyzed(api_client, hdr, monkeypatch, created_logs) -> str:
 
 
 BOTH = [
-    {"question_id": "q-oil", "option_index": 1},
-    {"question_id": "q-portion", "option_index": 1},
+    {"question_id": "oil_usage", "option_index": 2},
+    {"question_id": "portion_consumed", "option_index": 0},
 ]
 
 
@@ -375,11 +359,11 @@ async def test_oil_and_portion_answers_combine_and_count_once(
         )
     assert res.status_code == 200, res.text
     body = res.json()
-    # Rice 100 g: 130 kcal, 0.3 g fat -> half is 65 kcal, 0.15 g -> +10 g oil (90 kcal)
-    assert Decimal(body["total_kcal"]) == Decimal("155.00")
-    assert Decimal(body["total_fat_g"]) == Decimal("10.15")
+    # Rice 100 g: 130 kcal, 0.3 g fat. Half a plate also holds half of the +10 g oil.
+    assert Decimal(body["total_kcal"]) == Decimal("110.00")
+    assert Decimal(body["total_fat_g"]) == Decimal("5.15")
     assert body["workflow_status"] == "DIETITIAN_REVIEW"
-    assert {a["answer"] for a in body["clarification_qa"]["answers"]} == {"มันมาก", "ครึ่งจาน"}
+    assert {a["answer"] for a in body["clarification_qa"]["answers"]} == {"เยอะ", "ครึ่งจาน"}
     assert events.count("food_log.review_ready") == 1
     rows = (
         await owner_session.execute(
@@ -400,8 +384,8 @@ async def test_bad_clarification_answers_are_422(
     for payload in (
         {"answers": {"portion_consumed": 50}},
         {"portion_consumed": 0.5},
-        {"answers": [{"question_id": "q-portion", "option_index": 3}]},
-        {"answers": [{"question_id": "q-portion", "option_index": -1}]},
+        {"answers": [{"question_id": "portion_consumed", "option_index": 4}]},
+        {"answers": [{"question_id": "portion_consumed", "option_index": -1}]},
         {"answers": [{"question_id": "nope", "option_index": 0}]},
         {"answers": [BOTH[0], BOTH[0]]},
         {"answers": [{**BOTH[0], "fat_delta_g": 40}]},

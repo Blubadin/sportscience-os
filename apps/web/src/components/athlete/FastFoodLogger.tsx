@@ -1,29 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Camera,
   CheckCircle2,
   Mic,
   Search,
+  Sparkles,
   Type,
   X,
   Plus,
   Minus,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api-client";
-
-export interface FoodItemOption {
-  id: string;
-  name_th: string;
-  name_en: string | null;
-  source: string;
-  energy_kcal: string;
-  protein_g: string;
-  carbs_g: string;
-  fat_g: string;
-  household_servings: Array<{ unit: string; grams: number }>;
-}
+import {
+  MEAL_SLOTS,
+  type AIPhotoStatus,
+  type DisplayMode,
+  type FoodItemOption,
+  type FoodLog,
+} from "@/lib/food-log";
+import { FoodSearch } from "@/components/athlete/FoodSearch";
+import { MealReviewSheet } from "@/components/athlete/MealReviewSheet";
 
 interface SelectedItem {
   food: FoodItemOption;
@@ -34,21 +33,11 @@ interface SelectedItem {
 
 interface FastFoodLoggerProps {
   athleteId: string;
-  displayMode: "FULL_MACROS" | "PORTION_BLOCKS" | "ADHERENCE_ONLY";
+  displayMode: DisplayMode;
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
 }
-
-const MEAL_SLOTS = [
-  { value: "BREAKFAST", label: "มื้อเช้า" },
-  { value: "MORNING_SNACK", label: "ของว่างเช้า" },
-  { value: "LUNCH", label: "มื้อกลางวัน" },
-  { value: "PRE_TRAINING", label: "ก่อนซ้อม (Pre)" },
-  { value: "POST_TRAINING", label: "หลังซ้อม (Post)" },
-  { value: "DINNER", label: "มื้อเย็น" },
-  { value: "PRE_SLEEP", label: "ก่อนนอน" },
-];
 
 const MAX_PHOTOS = 5;
 
@@ -66,7 +55,8 @@ export function FastFoodLogger({
   const [mealSlot, setMealSlot] = useState("LUNCH");
   const [query, setQuery] = useState("");
   const [rawText, setRawText] = useState("");
-  const [results, setResults] = useState<FoodItemOption[]>([]);
+  const [aiStatus, setAiStatus] = useState<AIPhotoStatus>("OFF");
+  const [aiDraft, setAiDraft] = useState<FoodLog | null>(null);
   const [selected, setSelected] = useState<SelectedItem[]>([]);
   const [photoKeys, setPhotoKeys] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -76,19 +66,39 @@ export function FastFoodLogger({
 
   useEffect(() => {
     if (!open) return;
-    void (async () => {
-      try {
-        const res = await apiFetch<FoodItemOption[]>(
-          `/api/v1/foods/search?q=${encodeURIComponent(query)}&limit=12`
-        );
-        setResults(res);
-      } catch {
-        // silent in modal search
-      }
-    })();
-  }, [open, query]);
+    apiFetch<{ status: AIPhotoStatus }>(`/api/v1/ai/athletes/${athleteId}/photo-status`)
+      .then((res) => setAiStatus(res.status))
+      .catch(() => setAiStatus("OFF"));
+  }, [open, athleteId]);
+
+  const resetForm = () => {
+    setSelected([]);
+    setRawText("");
+    setQuery("");
+    setPhotoKeys([]);
+    setStep("INPUT");
+    setError(null);
+  };
 
   if (!open) return null;
+
+  if (aiDraft) {
+    const close = () => {
+      setAiDraft(null);
+      onSaved(); // the meal already exists, so Diary must show it even when unsent
+      onClose();
+    };
+    return (
+      <MealReviewSheet
+        log={aiDraft}
+        displayMode={displayMode}
+        canUseAI
+        autoAnalyze
+        onClose={close}
+        onSent={close}
+      />
+    );
+  }
 
   const addFood = (food: FoodItemOption) => {
     const primary = food.household_servings[0] ?? { unit: "กรัม", grams: 100 };
@@ -178,6 +188,28 @@ export function FastFoodLogger({
     rec.start();
   };
 
+  const startAI = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await apiFetch<FoodLog>(`/api/v1/athletes/${athleteId}/food-logs`, {
+        method: "POST",
+        body: JSON.stringify({
+          meal_slot: mealSlot,
+          input_method: "PHOTO",
+          raw_athlete_input: rawText.trim() || null,
+          photo_keys: photoKeys,
+        }),
+      });
+      resetForm();
+      setAiDraft(created);
+    } catch {
+      setError("เริ่มไม่สำเร็จ รูปยังอยู่ ลองกดอีกครั้ง");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setSubmitting(true);
     setError(null);
@@ -211,10 +243,7 @@ export function FastFoodLogger({
         }),
       });
 
-      setSelected([]);
-      setRawText("");
-      setPhotoKeys([]);
-      setStep("INPUT");
+      resetForm();
       onSaved();
       onClose();
     } catch (err) {
@@ -224,10 +253,14 @@ export function FastFoodLogger({
     }
   };
 
+  const canUseAI = aiStatus === "AVAILABLE";
+  const offerAI =
+    canUseAI && mode === "PHOTO" && photoKeys.length > 0 && selected.length === 0;
+
   const totalKcal = selected.reduce(
     (sum, s) =>
       sum +
-      (Number(s.food.energy_kcal) * s.servings_count * s.grams_per_unit) / 100,
+      (Number(s.food.energy_kcal ?? 0) * s.servings_count * s.grams_per_unit) / 100,
     0
   );
 
@@ -323,6 +356,7 @@ export function FastFoodLogger({
                   {photoKeys.length > 0 && (
                     <p className="text-xs text-teal-primary">
                       แนบรูปแล้ว {photoKeys.length} รูป
+                      {canUseAI && photoKeys.length > 1 && " (AI อ่านเฉพาะรูปแรก)"}
                     </p>
                   )}
                 </div>
@@ -347,54 +381,38 @@ export function FastFoodLogger({
                 </div>
               )}
 
-              {(mode === "TEXT" || mode === "VOICE") && (
+              {mode === "PHOTO" && aiStatus === "CONSENT" && (
+                <p className="text-xs text-ink-secondary">
+                  อยากให้ AI ช่วยอ่านรูป?{" "}
+                  <Link href="/consent" className="text-teal-primary underline">
+                    อ่านและให้ความยินยอมก่อน
+                  </Link>
+                </p>
+              )}
+
+              {mode !== "DB_SEARCH" && (
                 <textarea
                   rows={2}
                   value={rawText}
+                  maxLength={500}
                   onChange={(e) => setRawText(e.target.value)}
-                  placeholder="ระบุชื่ออาหารหรือรายละเอียดเพิ่มเติม เช่น ไม่ใส่หนัง ข้าว 2 ทัพพี..."
+                  placeholder={
+                    mode === "PHOTO"
+                      ? "บอกสิ่งที่รูปไม่เห็น (ไม่บังคับ) เช่น กะเพราอกไก่ น้ำมันน้อย"
+                      : "ระบุชื่ออาหารหรือรายละเอียดเพิ่มเติม เช่น ไม่ใส่หนัง ข้าว 2 ทัพพี..."
+                  }
                   className="w-full rounded-lg border border-border-subtle px-3 py-2 text-sm"
                 />
               )}
 
               {/* Search Thai food DB */}
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="ค้นหาอาหารไทย เช่น กะเพรา, ข้าวสวย, อกไก่..."
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-border-subtle text-sm"
-                  />
-                </div>
-                <div className="max-h-40 overflow-y-auto divide-y divide-border-subtle border border-border-subtle rounded-lg">
-                  {results.map((food) => {
-                    const serving = food.household_servings[0];
-                    return (
-                      <button
-                        key={food.id}
-                        type="button"
-                        onClick={() => addFood(food)}
-                        className="w-full px-3 py-2 text-left hover:bg-canvas flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-ink-primary truncate">
-                            {food.name_th}
-                          </p>
-                          <p className="text-[11px] text-ink-muted">
-                            {serving ? `1 ${serving.unit} (${serving.grams}g)` : "100g"}
-                            {displayMode === "FULL_MACROS" &&
-                              ` · ${Number(food.energy_kcal).toFixed(0)} kcal/100g`}
-                          </p>
-                        </div>
-                        <Plus className="w-4 h-4 text-teal-primary shrink-0" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <FoodSearch
+                displayMode={displayMode}
+                query={query}
+                onQueryChange={setQuery}
+                onPick={addFood}
+                showInitial
+              />
 
               {/* Selected summary */}
               {selected.length > 0 && (
@@ -477,14 +495,35 @@ export function FastFoodLogger({
         {/* Footer CTA */}
         <div className="p-4 border-t border-border-subtle flex gap-2">
           {step === "INPUT" ? (
-            <button
-              type="button"
-              disabled={selected.length === 0 && !rawText && photoKeys.length === 0}
-              onClick={() => setStep("CONFIRM")}
-              className="w-full py-2.5 rounded-xl bg-teal-primary text-white text-sm font-medium disabled:opacity-50"
-            >
-              ถัดไป: ตรวจสอบก่อนส่ง
-            </button>
+            <>
+              {offerAI && (
+                <button
+                  type="button"
+                  disabled={submitting || uploading}
+                  onClick={() => void startAI()}
+                  className="flex-1 py-2.5 rounded-xl bg-teal-primary text-white text-sm font-medium disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {submitting ? "กำลังเริ่ม..." : "ให้ AI ช่วยอ่านรูป"}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={
+                  submitting ||
+                  uploading ||
+                  (selected.length === 0 && !rawText && photoKeys.length === 0)
+                }
+                onClick={() => setStep("CONFIRM")}
+                className={`flex-1 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50 ${
+                  offerAI
+                    ? "border border-border-subtle text-ink-secondary"
+                    : "bg-teal-primary text-white"
+                }`}
+              >
+                {offerAI ? "ส่งโดยไม่ใช้ AI" : "ถัดไป: ตรวจสอบก่อนส่ง"}
+              </button>
+            </>
           ) : (
             <>
               <button

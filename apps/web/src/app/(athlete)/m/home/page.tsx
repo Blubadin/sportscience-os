@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, Droplets, Flame, MessageSquare } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-store";
+import { isUnsent, mealSlotLabel, workflowStatusLabel } from "@/lib/food-log";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { AthleteFlameCard } from "@/components/gamification/AthleteFlameCard";
 
@@ -302,13 +304,18 @@ export default function AthleteHomePage() {
           </p>
         ) : (
           <div className="space-y-2">
+            {logs.some(isUnsent) && (
+              <Link href="/m/diary" className="block text-xs text-teal-primary underline">
+                มีมื้อที่ยังไม่ส่ง ไปทำต่อที่ Diary
+              </Link>
+            )}
             {logs.map((log) => (
               <div
                 key={log.id}
                 className="flex items-center justify-between bg-canvas rounded-xl px-3 py-2.5 text-xs"
               >
                 <div>
-                  <p className="font-medium text-ink-primary">{log.meal_slot}</p>
+                  <p className="font-medium text-ink-primary">{mealSlotLabel(log.meal_slot)}</p>
                   {athlete?.nutrition_display_mode === "FULL_MACROS" &&
                     log.total_kcal !== null && (
                       <p className="text-[11px] text-ink-muted tabular-nums">
@@ -317,7 +324,7 @@ export default function AthleteHomePage() {
                     )}
                 </div>
                 <StatusBadge
-                  label={log.workflow_status}
+                  label={workflowStatusLabel(log)}
                   tone={log.is_clinically_verified ? "teal" : "amber"}
                 />
               </div>

@@ -1,7 +1,8 @@
 """Deterministic handling of the athlete's quick-tap clarification answers.
 
-The client only says which option was tapped. The numeric effect of that option is read
-from the stored AI output, so a request can never supply its own multiplier or fat delta.
+Questions and their numeric effects are fixed here, not written by the AI, so the same
+answer always changes a meal by the same amount. The client only says which option was
+tapped, so a request can never supply its own multiplier or fat delta.
 """
 
 from __future__ import annotations
@@ -15,6 +16,47 @@ from app.modules.nutrition.schemas import ClarificationAnswer
 
 MIN_PORTION_MULTIPLIER, MAX_PORTION_MULTIPLIER = 0.1, 2.0
 MIN_FAT_DELTA_G, MAX_FAT_DELTA_G = -25.0, 40.0
+
+
+# Starting values: a sports dietitian must approve them before real use.
+OIL_OPTIONS = [
+    {"label": "น้อย", "fat_delta_g": -5.0, "multiplier": 1.0},
+    {"label": "ปกติ", "fat_delta_g": 0.0, "multiplier": 1.0},
+    {"label": "เยอะ", "fat_delta_g": 10.0, "multiplier": 1.0},
+    {"label": "ไม่แน่ใจ", "fat_delta_g": 0.0, "multiplier": 1.0},
+]
+PORTION_OPTIONS = [
+    {"label": "ครึ่งจาน", "fat_delta_g": 0.0, "multiplier": 0.5},
+    {"label": "เกือบหมด", "fat_delta_g": 0.0, "multiplier": 0.8},
+    {"label": "หมดจาน", "fat_delta_g": 0.0, "multiplier": 1.0},
+    {"label": "มากกว่า 1 จาน", "fat_delta_g": 0.0, "multiplier": 1.5},
+]
+OILY_COOKING_METHODS = frozenset({"STIR_FRIED", "FRIED"})
+
+
+def build_clarification_questions(
+    detected_items: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """At most two questions; oil is only asked about when something was fried."""
+    questions: list[dict[str, Any]] = []
+    oily = [i for i in detected_items if i.get("cooking_method") in OILY_COOKING_METHODS]
+    if oily:
+        dish = oily[0]["label_th"] if len(oily) == 1 else "อาหารผัด/ทอดมื้อนี้"
+        questions.append(
+            {
+                "id": "oil_usage",
+                "question_th": f"{dish} ใช้น้ำมันแค่ไหน?",
+                "options": [dict(o) for o in OIL_OPTIONS],
+            }
+        )
+    questions.append(
+        {
+            "id": "portion_consumed",
+            "question_th": "กินไปเท่าไร?",
+            "options": [dict(o) for o in PORTION_OPTIONS],
+        }
+    )
+    return questions
 
 
 def _r2(val: float) -> float:
@@ -73,9 +115,18 @@ def apply_clarification_answers(
     items: list[dict[str, Any]],
     clarification_qa: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
-    """Deterministically apply athlete quick-tap clarification answers."""
+    """Deterministically apply athlete quick-tap clarification answers.
+
+    The oil answer describes the dish as served, so it shrinks with the portion eaten. It
+    is applied once, to the item with the most fat, and recorded as `fat_adjustment_g`.
+    """
     portion_multiplier = float(clarification_qa.get("portion_consumed", 1.0) or 1.0)
-    fat_delta_g = float(clarification_qa.get("oil_usage_fat_delta_g", 0.0) or 0.0)
+    fat_delta_g = portion_multiplier * float(
+        clarification_qa.get("oil_usage_fat_delta_g", 0.0) or 0.0
+    )
+    oily_idx = max(
+        range(len(items)), key=lambda i: float(items[i].get("fat_g", 0)), default=None
+    )
 
     adjusted_items: list[dict[str, Any]] = []
     total_kcal = 0.0
@@ -93,14 +144,15 @@ def apply_clarification_answers(
         fat = _r2(float(item.get("fat_g", 0)) * portion_multiplier)
         sodium = _r2(float(item.get("sodium_mg", 0)) * portion_multiplier)
 
-        # Apply oil delta to the last/main dish item once (never below 0g fat)
-        if fat_delta_g != 0.0 and idx == len(items) - 1:
-            new_fat = max(0.0, fat + fat_delta_g)
-            applied_delta = new_fat - fat
-            fat = _r2(new_fat)
-            kcal = _r2(max(0.0, kcal + (applied_delta * 9.0)))
+        if fat_delta_g != 0.0 and idx == oily_idx:
+            new_fat = _r2(max(0.0, fat + fat_delta_g))
+            item["fat_adjustment_g"] = _r2(new_fat - fat)
+            fat = new_fat
+            kcal = _r2(max(0.0, kcal + item["fat_adjustment_g"] * 9.0))
 
         item["portion_g"] = grams
+        if portion_multiplier != 1.0:
+            item["unit_label"] = None  # "1 plate" is no longer true
         item["kcal"] = kcal
         item["protein_g"] = pro
         item["carbs_g"] = cho

@@ -1448,6 +1448,64 @@
         }
       }
     },
+    "/api/v1/food-logs/{log_id}/preview": {
+      "post": {
+        "tags": [
+          "Nutrition"
+        ],
+        "summary": "Preview Food Log",
+        "operationId": "preview_food_log_api_v1_food_logs__log_id__preview_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "log_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Log Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FoodLogConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoodLogPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nutrition/review-queue": {
       "get": {
         "tags": [
@@ -2453,6 +2511,54 @@
         ]
       }
     },
+    "/api/v1/ai/athletes/{athlete_id}/photo-status": {
+      "get": {
+        "tags": [
+          "AI Intelligence"
+        ],
+        "summary": "Ai Photo Status",
+        "operationId": "ai_photo_status_api_v1_ai_athletes__athlete_id__photo_status_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "athlete_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Athlete Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIPhotoStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/food-logs/{log_id}/analyze": {
       "post": {
         "tags": [
@@ -3222,6 +3328,25 @@
   },
   "components": {
     "schemas": {
+      "AIPhotoStatusResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "OFF",
+              "AGE",
+              "CONSENT"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "AIPhotoStatusResponse"
+      },
       "AnthropometryCreateRequest": {
         "properties": {
           "measured_at": {
@@ -4724,19 +4849,47 @@
             "title": "Raw To Cooked Factor"
           },
           "energy_kcal": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Energy Kcal"
           },
           "protein_g": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Protein G"
           },
           "carbs_g": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Carbs G"
           },
           "fat_g": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Fat G"
           },
           "fiber_g": {
@@ -4804,10 +4957,6 @@
           "source",
           "category",
           "state",
-          "energy_kcal",
-          "protein_g",
-          "carbs_g",
-          "fat_g",
           "is_verified"
         ],
         "title": "FoodItemResponse"
@@ -4815,11 +4964,19 @@
       "FoodLogConfirmRequest": {
         "properties": {
           "athlete_confirmed_items": {
-            "items": {
-              "$ref": "#/components/schemas/FoodLogItemInput"
-            },
-            "type": "array",
-            "title": "Athlete Confirmed Items"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FoodLogItemInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Athlete Confirmed Items",
+            "description": "Omit to keep the current items; an empty list clears them"
           },
           "clarification_answers": {
             "items": {
@@ -4828,6 +4985,34 @@
             "type": "array",
             "maxItems": 2,
             "title": "Clarification Answers"
+          },
+          "athlete_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Athlete Note"
+          },
+          "unresolved_foods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unresolved Foods",
+            "description": "AI labels the athlete ate but could not find in the database"
           }
         },
         "additionalProperties": false,
@@ -4942,6 +5127,68 @@
           "portion_g"
         ],
         "title": "FoodLogItemInput"
+      },
+      "FoodLogPreviewResponse": {
+        "properties": {
+          "total_kcal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Kcal"
+          },
+          "total_pro_g": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Pro G"
+          },
+          "total_cho_g": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cho G"
+          },
+          "total_fat_g": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Fat G"
+          },
+          "total_sodium_mg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Sodium Mg"
+          }
+        },
+        "type": "object",
+        "title": "FoodLogPreviewResponse",
+        "description": "What confirming would store. Values hidden from the viewer are null."
       },
       "FoodLogResponse": {
         "properties": {
@@ -5212,7 +5459,7 @@
         "properties": {
           "verified_items": {
             "items": {
-              "$ref": "#/components/schemas/FoodLogItemInput"
+              "$ref": "#/components/schemas/VerifiedItemInput"
             },
             "type": "array",
             "minItems": 1,
@@ -7898,6 +8145,57 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VerifiedItemInput": {
+        "properties": {
+          "food_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Food Item Id"
+          },
+          "portion_g": {
+            "type": "number",
+            "maximum": 5000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Portion G"
+          },
+          "unit_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Label"
+          },
+          "servings_count": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Count"
+          },
+          "fat_adjustment_g": {
+            "type": "number",
+            "maximum": 40.0,
+            "minimum": -25.0,
+            "title": "Fat Adjustment G",
+            "description": "Extra or missing cooking oil on top of the database value",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "food_item_id",
+          "portion_g"
+        ],
+        "title": "VerifiedItemInput"
       }
     },
     "securitySchemes": {

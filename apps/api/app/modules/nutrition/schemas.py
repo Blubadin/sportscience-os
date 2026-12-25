@@ -26,10 +26,11 @@ class FoodItemResponse(BaseModel):
     category: str
     state: str
     raw_to_cooked_factor: Decimal | None = None
-    energy_kcal: Decimal
-    protein_g: Decimal
-    carbs_g: Decimal
-    fat_g: Decimal
+    # Nutrients are null when the athlete's display mode hides them.
+    energy_kcal: Decimal | None = None
+    protein_g: Decimal | None = None
+    carbs_g: Decimal | None = None
+    fat_g: Decimal | None = None
     fiber_g: Decimal | None = None
     sodium_mg: Decimal | None = None
     leucine_g: Decimal | None = None
@@ -60,6 +61,15 @@ class FoodLogItemInput(BaseModel):
     servings_count: float | None = None
 
 
+class VerifiedItemInput(FoodLogItemInput):
+    fat_adjustment_g: float = Field(
+        default=0.0,
+        ge=-25.0,
+        le=40.0,
+        description="Extra or missing cooking oil on top of the database value",
+    )
+
+
 class ClarificationAnswer(BaseModel):
     """Which option the athlete tapped; its numeric effect is read from the AI output."""
 
@@ -88,14 +98,22 @@ class FoodLogCreateRequest(BaseModel):
 class FoodLogConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    athlete_confirmed_items: list[FoodLogItemInput] = Field(default_factory=list)
+    athlete_confirmed_items: list[FoodLogItemInput] | None = Field(
+        default=None, description="Omit to keep the current items; an empty list clears them"
+    )
     clarification_answers: list[ClarificationAnswer] = Field(
         default_factory=list, max_length=2
+    )
+    athlete_note: str | None = Field(default=None, max_length=500)
+    unresolved_foods: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="AI labels the athlete ate but could not find in the database",
     )
 
 
 class FoodLogVerifyRequest(BaseModel):
-    verified_items: list[FoodLogItemInput] = Field(..., min_length=1)
+    verified_items: list[VerifiedItemInput] = Field(..., min_length=1)
     feedback_note: str = Field(
         default="ตรวจสอบรายการอาหารเรียบร้อยแล้วครับ", min_length=1, max_length=2000
     )
@@ -135,6 +153,16 @@ class FoodLogResponse(BaseModel):
     reviewed_at: datetime | None = None
     acknowledged_at: datetime | None = None
     display_mode_applied: str | None = None
+
+
+class FoodLogPreviewResponse(BaseModel):
+    """What confirming would store. Values hidden from the viewer are null."""
+
+    total_kcal: Decimal | None = None
+    total_pro_g: Decimal | None = None
+    total_cho_g: Decimal | None = None
+    total_fat_g: Decimal | None = None
+    total_sodium_mg: Decimal | None = None
 
 
 class HydrationLogCreateRequest(BaseModel):

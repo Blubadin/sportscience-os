@@ -13,6 +13,7 @@ from app.modules.nutrition.schemas import (
     FoodItemResponse,
     FoodLogConfirmRequest,
     FoodLogCreateRequest,
+    FoodLogPreviewResponse,
     FoodLogResponse,
     FoodLogVerifyRequest,
     HydrationLogCreateRequest,
@@ -27,11 +28,11 @@ async def search_foods(
     q: str = Query(default=""),
     source: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=50),
-    _current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[FoodItemResponse]:
     items = await service.search_foods(session, q=q, source=source, limit=limit)
-    return [FoodItemResponse.model_validate(i) for i in items]
+    return await service.food_responses_for_viewer(session, current_user, items)
 
 
 @router.post(
@@ -117,6 +118,16 @@ async def confirm_food_log(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> FoodLogResponse:
     return await service.confirm_food_log(session, current_user, log_id, payload)
+
+
+@router.post("/food-logs/{log_id}/preview", response_model=FoodLogPreviewResponse)
+async def preview_food_log(
+    log_id: UUID,
+    payload: FoodLogConfirmRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> FoodLogPreviewResponse:
+    return await service.preview_food_log(session, current_user, log_id, payload)
 
 
 @router.get("/nutrition/review-queue", response_model=list[FoodLogResponse])

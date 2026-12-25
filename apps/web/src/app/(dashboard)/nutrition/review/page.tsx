@@ -8,9 +8,11 @@ import {
   Minus,
   Plus,
   Search,
+  Trash2,
   ZoomIn,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api-client";
+import { mealSlotLabel, type FoodLog, type LoggedFood } from "@/lib/food-log";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
 interface FoodItemRef {
@@ -23,35 +25,11 @@ interface FoodItemRef {
   household_servings: Array<{ unit: string; grams: number }>;
 }
 
-interface SnapshotItem {
-  food_item_id: string;
-  name_th?: string;
-  portion_g: number;
-  unit_label?: string | null;
-  servings_count?: number | null;
-  kcal?: number;
-  protein_g?: number;
-  carbs_g?: number;
-  fat_g?: number;
-}
+type SnapshotItem = LoggedFood;
 
-interface ReviewQueueItem {
-  id: string;
-  athlete_id: string;
+interface ReviewQueueItem extends FoodLog {
   athlete_code: string | null;
   athlete_display_name: string | null;
-  log_date: string;
-  meal_slot: string;
-  input_method: string;
-  photo_urls: string[];
-  raw_athlete_input: string | null;
-  ai_confidence_score: string | null;
-  clarification_qa: Record<string, unknown> | null;
-  athlete_confirmed_items: SnapshotItem[] | null;
-  total_kcal: string | null;
-  total_pro_g: string | null;
-  total_cho_g: string | null;
-  total_fat_g: string | null;
 }
 
 const QUICK_CHIPS = [
@@ -127,6 +105,11 @@ export default function SplitViewReviewPage() {
     });
   };
 
+  const removeOil = (idx: number) =>
+    setEditableItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, fat_adjustment_g: 0 } : item))
+    );
+
   const addFromSearch = (food: FoodItemRef) => {
     const firstServing = food.household_servings[0];
     setEditableItems((prev) => [
@@ -153,6 +136,7 @@ export default function SplitViewReviewPage() {
             food_item_id: i.food_item_id,
             portion_g: i.portion_g,
             unit_label: i.unit_label ?? null,
+            fat_adjustment_g: i.fat_adjustment_g ?? 0,
           })),
           feedback_note: feedback,
         }),
@@ -224,7 +208,7 @@ export default function SplitViewReviewPage() {
                     {item.athlete_display_name ?? item.athlete_code}
                   </p>
                   <div className="flex items-center justify-between text-[11px] text-ink-muted">
-                    <span>{item.meal_slot}</span>
+                    <span>{mealSlotLabel(item.meal_slot)}</span>
                     <span className="tabular-nums">{item.log_date}</span>
                   </div>
                 </button>
@@ -247,7 +231,7 @@ export default function SplitViewReviewPage() {
                     {activeItem.athlete_display_name ?? activeItem.athlete_code}
                   </p>
                   <p className="text-xs text-ink-muted">
-                    {activeItem.meal_slot} · {activeItem.input_method}
+                    {mealSlotLabel(activeItem.meal_slot)} · {activeItem.input_method}
                   </p>
                 </div>
                 {activeItem.ai_confidence_score && (
@@ -296,17 +280,8 @@ export default function SplitViewReviewPage() {
                 </p>
               </div>
 
-              {activeItem.clarification_qa &&
-                Object.keys(activeItem.clarification_qa).length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-ink-secondary">
-                      คำตอบ Clarification Q&A
-                    </p>
-                    <pre className="text-[11px] bg-canvas rounded-lg p-3 overflow-x-auto text-ink-secondary">
-                      {JSON.stringify(activeItem.clarification_qa, null, 2)}
-                    </pre>
-                  </div>
-                )}
+              <AthleteAnswers log={activeItem} />
+              <AIComparison log={activeItem} />
             </>
           )}
         </section>
@@ -339,8 +314,30 @@ export default function SplitViewReviewPage() {
                         <p className="text-[11px] text-ink-muted tabular-nums">
                           {item.portion_g}g {item.unit_label ? `(${item.unit_label})` : ""}
                         </p>
+                        {!!item.fat_adjustment_g && (
+                          <p className="text-[11px] text-ink-secondary">
+                            น้ำมันจากคำตอบนักกีฬา {signed(item.fat_adjustment_g)}g ไขมัน{" "}
+                            <button
+                              type="button"
+                              onClick={() => removeOil(idx)}
+                              className="text-teal-primary underline"
+                            >
+                              ไม่ใช้
+                            </button>
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`ลบ ${item.name_th ?? "รายการ"}`}
+                          onClick={() =>
+                            setEditableItems((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="w-7 h-7 rounded text-ink-muted hover:text-red-alert flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => adjustGrams(idx, -30)}
@@ -427,6 +424,69 @@ export default function SplitViewReviewPage() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : `${value}`;
+}
+
+function AthleteAnswers({ log }: { log: FoodLog }) {
+  const qa = log.clarification_qa;
+  if (!qa?.answers?.length && !qa?.note) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-ink-secondary">คำตอบของนักกีฬา</p>
+      <div className="text-xs bg-canvas rounded-lg p-3 text-ink-primary space-y-1">
+        {qa.answers?.map((a, i) => (
+          <p key={i}>
+            {a.question_th} <strong>{a.answer}</strong>
+          </p>
+        ))}
+        {qa.note && <p>รายละเอียดเพิ่มเติม: {qa.note}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** What AI proposed next to what the athlete confirmed, before any edit here. */
+function AIComparison({ log }: { log: FoodLog }) {
+  const ai = log.ai_raw_output;
+  if (!ai?.matched_items && !ai?.unmatched_items) return null;
+  const line = (name: string | undefined, grams: number) => `${name ?? "-"} ${Math.round(grams)}g`;
+  const proposed = [
+    ...(ai.matched_items ?? []).map((i) => line(i.name_th, i.portion_g)),
+    ...(ai.unmatched_items ?? []).map((i) => `${line(i.label_th, i.portion_g)} (ไม่มีในระบบ)`),
+  ];
+  const confirmed = (log.athlete_confirmed_items ?? []).map((i) => line(i.name_th, i.portion_g));
+  const missing = log.clarification_qa?.unresolved_foods ?? [];
+  return (
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        {[
+          { title: "AI เสนอ", rows: proposed },
+          { title: "นักกีฬายืนยัน", rows: confirmed },
+        ].map(({ title, rows }) => (
+          <div key={title} className="bg-canvas rounded-lg p-3 space-y-1">
+            <p className="font-medium text-ink-secondary">{title}</p>
+            {rows.length === 0 ? (
+              <p className="text-ink-muted">ไม่มีรายการ</p>
+            ) : (
+              rows.map((row, i) => (
+                <p key={i} className="text-ink-primary">
+                  {row}
+                </p>
+              ))
+            )}
+          </div>
+        ))}
+      </div>
+      {missing.length > 0 && (
+        <p className="text-xs rounded-lg bg-amber-soft border border-amber-warning/30 px-3 py-2 text-ink-primary">
+          นักกีฬากินแต่หาในระบบไม่เจอ: <strong>{missing.join(", ")}</strong> กรุณาเพิ่มก่อนยืนยัน
+        </p>
+      )}
     </div>
   );
 }

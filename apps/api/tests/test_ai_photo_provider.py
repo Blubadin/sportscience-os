@@ -62,7 +62,6 @@ ANSWER = {
             "confidence": 0.9,
         }
     ],
-    "clarification_questions": [],
     "overall_confidence": 0.9,
 }
 
